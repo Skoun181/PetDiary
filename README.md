@@ -7,7 +7,7 @@ Private, ressourcenschonende Tiergesundheitsakte für den eigenen Docker-Server.
 
 **Status:** Version 0.0.6 – Kostenverwaltung mit mehreren Aktenverknüpfungen pro Rechnung, PDF-Gesundheitsakte und Dark Mode. Aktuelle Veröffentlichungen und Versions-Tags unter [GitHub Releases](https://github.com/Skoun181/PetDiary/releases) und [Docker Hub](https://hub.docker.com/r/skoun181/petdiary/tags). Ein lokales Administratorkonto pro Installation; keine Mehrbenutzerverwaltung.
 
-[📖 Bebilderte Bedienungsanleitung](docs/USER_GUIDE.md) · [🏠 Home Assistant](docs/HOME_ASSISTANT.md) · [📦 Backup und Umzug](docs/BACKUP_MIGRATION.md) · [🔑 Passwort zurücksetzen](docs/PASSWORD_RESET.md) · [Änderungen](CHANGELOG.md)
+[📖 Bebilderte Bedienungsanleitung](docs/USER_GUIDE.md) · [🏠 Home Assistant](docs/HOME_ASSISTANT.md) · [📦 Backup und Umzug](docs/BACKUP_MIGRATION.md) · [🔐 Setup-Token](docs/SETUP_TOKEN.md) · [🔑 Passwort zurücksetzen](docs/PASSWORD_RESET.md) · [Änderungen](CHANGELOG.md)
 
 ![Gesundheitsakte – schematische Illustration](docs/images/tierakte.svg)
 
@@ -297,9 +297,25 @@ docker pull ghcr.io/skoun181/petdiary:develop
 
 Bei `manifest unknown` oder `not found` zunächst den Publish-Workflow, den Image-Pfad und den Package-Zugriff prüfen.
 
-### F. Erststart für alle Installationsmethoden
+### F. Ersteinrichtung: Setup-Token in Stable und Develop
 
-Öffne `http://SERVER-IP:8080` (bei einem Reverse Proxy entsprechend die HTTPS-Adresse). Lege das lokale Administratorkonto an; Passwort mindestens 12 Zeichen. Anschließend ist die Ersteinrichtung gesperrt und es erscheint die reguläre Login-Seite. Unter Einstellungen verwaltest du dein Konto und den HA-API-Token.
+**Stable 0.0.6 auf Docker Hub** (`skoun181/petdiary:0.0.6`): **kein Setup-Token erforderlich**. Öffne `http://SERVER-IP:8080` und lege dein Administratorkonto mit Passwort (12–256 Zeichen) an. Bei späteren Besuchen meldest du dich mit diesen Zugangsdaten an.
+
+**Develop über GHCR** (`ghcr.io/skoun181/petdiary:develop`): Bei einer frischen Installation ohne Admin-Konto wird ein **„Einmaliges Setup-Token“** verlangt. PetDiary erstellt es automatisch unter `/data/setup-token`.
+
+**In Dockhand:** **Containers → petdiary-develop → Terminal / Console** öffnen und `cat /data/setup-token` ausführen.
+
+**Per SSH auf dem Docker-Host:**
+
+```sh
+docker exec petdiary-develop cat /data/setup-token
+```
+
+Wenn dein Container `petdiary` heißt, verwende stattdessen `docker exec petdiary cat /data/setup-token`. Bei der offiziellen Compose-Entwicklervorlage funktioniert auch `docker compose -f deploy/compose.develop.yaml exec petdiary cat /data/setup-token`.
+
+Gib den angezeigten Wert einmalig in der Ersteinrichtungsmaske ein. Alternativ kann in Develop vor dem ersten Start das Geheimnis über `PETDIARY_SETUP_TOKEN` gesetzt werden; dann muss die Token-Datei nicht existieren. **Das Token wie ein Passwort behandeln und niemals öffentlich teilen.** Bereits eingerichtete Konten benötigen es nicht erneut.
+
+[**Alle Schritte für Dockhand und SSH sowie Fehlerbehebung**](docs/SETUP_TOKEN.md). Unter **Einstellungen** kannst du später dein Administratorkonto und den Home-Assistant-API-Token verwalten.
 
 ![Dashboard – schematische Illustration](docs/images/dashboard.svg)
 

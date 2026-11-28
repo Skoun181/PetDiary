@@ -14,6 +14,14 @@ Die Bilder sind schematische Illustrationen auf Basis des Oberflächenaufbaus, k
 
 Keine Standard-Zugangsdaten, keine Pflicht-.env und keine Cloud-Anmeldung. Der erste Besucher kann die Ersteinrichtung beanspruchen. Richte den Dienst deshalb in einem vertrauenswürdigen Netz ein und verwende HTTPS für regulären Netzwerkzugriff.
 
+### Einmaliges Setup-Token (Stable und Develop)
+
+- **Stable 0.0.6 (Docker Hub):** **Kein Token nötig.** Benutzernamen und Passwort im Browser anlegen.
+- **Develop (GHCR):** Bei der ersten Einrichtung nach **„Einmaliges Setup-Token“** gefragt? In Dockhand den Container `petdiary-develop` öffnen, unter **Terminal / Console** `cat /data/setup-token` eingeben. Alternativ auf dem Docker-Host: `docker exec petdiary-develop cat /data/setup-token`.
+- Wenn `PETDIARY_SETUP_TOKEN` als Umgebungsvariable gesetzt ist, gilt dieser Wert statt der Datei. Bei bereits eingerichteten Konten wird kein neues Token benötigt.
+
+Das Token niemals öffentlich teilen. [Vollständige Setup-Anleitung](SETUP_TOKEN.md).
+
 ## 2. Dashboard und Tiere
 
 ![Illustration der Übersicht und des Kalenders](images/dashboard.svg)

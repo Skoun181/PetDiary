@@ -1,0 +1,37 @@
+name: Synchronize Docker Hub README
+
+on:
+  push:
+    branches: [stable]
+    paths:
+      - docs/DOCKERHUB_README.md
+      - .github/workflows/dockerhub-readme.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: petdiary-dockerhub-readme
+  cancel-in-progress: false
+
+jobs:
+  update-overview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Validate description file
+        run: |
+          test -s docs/DOCKERHUB_README.md
+          bytes=$(wc -c < docs/DOCKERHUB_README.md)
+          echo "Description: $bytes bytes"
+          test "$bytes" -le 25000
+      - name: Publish Docker Hub overview (documentation only)
+        uses: peter-evans/dockerhub-description@v5
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: skoun181/petdiary
+          short-description: "PetDiary – self-hosted Tiergesundheitsakte mit Docker, SQLite und Home Assistant"
+          readme-filepath: ./docs/DOCKERHUB_README.md
+          enable-url-completion: true
