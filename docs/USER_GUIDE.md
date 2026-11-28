@@ -14,6 +14,10 @@ Die Bilder sind schematische Illustrationen auf Basis des Oberflächenaufbaus, k
 
 Keine Standard-Zugangsdaten, keine Pflicht-.env und keine Cloud-Anmeldung. Der erste Besucher kann die Ersteinrichtung beanspruchen. Richte den Dienst deshalb in einem vertrauenswürdigen Netz ein und verwende HTTPS für regulären Netzwerkzugriff.
 
+### Setup-Token bei der ersten Anmeldung
+
+**Stable 0.0.6:** kein Setup-Token. **Develop:** bei einer frischen Installation mit Docker/GHCR wird das automatisch erzeugte einmalige Token benötigt. In Dockhand im Container-Terminal `cat /data/setup-token` ausführen oder per SSH `docker exec petdiary-develop cat /data/setup-token`. Falls `PETDIARY_SETUP_TOKEN` gesetzt ist, gilt dieser Wert statt der Datei. Das Token geheim halten. [Vollständige Anleitung](SETUP_TOKEN.md).
+
 ## 2. Dashboard und Tiere
 
 ![Illustration der Übersicht und des Kalenders](images/dashboard.svg)

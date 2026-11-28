@@ -7,7 +7,7 @@ Private, ressourcenschonende Tiergesundheitsakte für den eigenen Docker-Server.
 
 **Status:** Version 0.0.6 – Kostenverwaltung mit mehreren Aktenverknüpfungen pro Rechnung, PDF-Gesundheitsakte und Dark Mode. Aktuelle Veröffentlichungen und Versions-Tags unter [GitHub Releases](https://github.com/Skoun181/PetDiary/releases) und [Docker Hub](https://hub.docker.com/r/skoun181/petdiary/tags). Ein lokales Administratorkonto pro Installation; keine Mehrbenutzerverwaltung.
 
-[📖 Bebilderte Bedienungsanleitung](docs/USER_GUIDE.md) · [🏠 Home Assistant](docs/HOME_ASSISTANT.md) · [📦 Backup und Umzug](docs/BACKUP_MIGRATION.md) · [🔑 Passwort zurücksetzen](docs/PASSWORD_RESET.md) · [Änderungen](CHANGELOG.md)
+[📖 Bebilderte Bedienungsanleitung](docs/USER_GUIDE.md) · [🏠 Home Assistant](docs/HOME_ASSISTANT.md) · [📦 Backup und Umzug](docs/BACKUP_MIGRATION.md) · [🔐 Setup-Token](docs/SETUP_TOKEN.md) · [🔑 Passwort zurücksetzen](docs/PASSWORD_RESET.md) · [Änderungen](CHANGELOG.md)
 
 ![Gesundheitsakte – schematische Illustration](docs/images/tierakte.svg)
 
@@ -297,9 +297,27 @@ docker pull ghcr.io/skoun181/petdiary:develop
 
 Bei `manifest unknown` oder `not found` zunächst den Publish-Workflow, den Image-Pfad und den Package-Zugriff prüfen.
 
-### F. Erststart für alle Installationsmethoden
+### F. Ersteinrichtung und einmaliges Setup-Token
 
-Öffne `http://SERVER-IP:8080` (bei einem Reverse Proxy entsprechend die HTTPS-Adresse). Lege das lokale Administratorkonto an; Passwort mindestens 12 Zeichen. Anschließend ist die Ersteinrichtung gesperrt und es erscheint die reguläre Login-Seite. Unter Einstellungen verwaltest du dein Konto und den HA-API-Token.
+**Stable 0.0.6 auf Docker Hub:** Kein Setup-Token notwendig. `http://SERVER-IP:8080` öffnen und das Admin-Konto mit Passwort (12–256 Zeichen) anlegen.
+
+**Develop aus GHCR (`ghcr.io/skoun181/petdiary:develop`):** Bei einer frischen Installation ohne Admin-Konto fragt PetDiary nach **„Einmaliges Setup-Token“**. Es wird automatisch unter `/data/setup-token` im Container abgelegt.
+
+**Dockhand:** **Containers → petdiary-develop → Terminal / Console** öffnen, dann:
+
+```sh
+cat /data/setup-token
+```
+
+**SSH / Docker-Host:**
+
+```sh
+docker exec petdiary-develop cat /data/setup-token
+```
+
+Bei eigenem Containernamen (z. B. `petdiary`) diesen im Befehl austauschen. Alternativ kann Develop ein selbst gewähltes langes Setup-Geheimnis aus `PETDIARY_SETUP_TOKEN` verwenden; dann muss `/data/setup-token` nicht existieren. Bereits eingerichtete Konten benötigen kein neues Token.
+
+**Token vertraulich behandeln!** Nicht teilen oder in Screenshots zeigen. [Ausführliche Anleitung, Compose-Befehl und Fehlerbehebung](docs/SETUP_TOKEN.md).
 
 ![Dashboard – schematische Illustration](docs/images/dashboard.svg)
 
