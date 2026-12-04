@@ -344,28 +344,39 @@ def create_app(config=None):
         if signed_in(account()):
             return redirect(url_for("home"),303)
         started = session.pop("oidc_started", None)
+        phase = "callback_session"
         try:
             if type(started) is not int or not 0 <= int(time.time()) - started <= 600:
                 raise ValueError("Missing or expired OIDC transaction")
             # Authlib validates state, PKCE exchange, ID token signature, audience and nonce.
             # Only the validated ID token claims are used for authorization, not user input.
+            phase = "token_exchange_and_validation"
             token = oidc_client.authorize_access_token()
             claims = token.get("userinfo")
+            phase = "verified_identity"
+            if claims and claims.get("iss") != issuer:
+                phase = "issuer_mismatch"
             if (not token.get("id_token") or not claims or claims.get("iss") != issuer
                     or not isinstance(claims.get("sub"), str) or not claims["sub"]):
                 raise ValueError("Missing verified OIDC identity")
+            phase = "group_authorization"
             groups = claims.get("groups")
             if not isinstance(groups, list) or required_group not in groups:
                 session.clear()
+                app.logger.warning("OIDC login rejected: phase=group_authorization groups_present=%s", isinstance(groups, list))
                 return page("login", login_error="Dein authentik-Konto ist nicht für PetDiary freigegeben."),403
             a = account()
             if a is None:
                 raise ValueError("Local account not initialized")
             start_session(a, federated=True)
             return redirect(url_for("home"),303)
-        except Exception:
+        except Exception as exc:
             session.clear()
-            app.logger.warning("OIDC login rejected")
+            # Never log exception messages, callback URLs, authorization codes or tokens.
+            error = getattr(exc, "error", None)
+            if not isinstance(error, str) or error not in ("invalid_client", "invalid_grant", "invalid_request", "unauthorized_client", "access_denied", "invalid_scope", "mismatching_state", "server_error", "temporarily_unavailable"):
+                error = "unspecified"
+            app.logger.warning("OIDC login rejected: phase=%s type=%s code=%s", phase, type(exc).__name__, error)
             return page("login", login_error="Anmeldung mit authentik fehlgeschlagen. Du kannst dich weiterhin lokal anmelden."),401
 
     @app.get("/session/status")
