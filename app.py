@@ -240,6 +240,9 @@ def create_app(config=None):
             return
         a=account()
         was_signed = "version" in session
+        expired = (was_signed and a is not None
+                   and equal(session.get("version",""),a["session_version"])
+                   and session_remaining() == 0)
         valid = signed_in(a)
         if was_signed and not valid:
             session.clear()
@@ -248,7 +251,7 @@ def create_app(config=None):
         if request.endpoint in session_endpoints and not valid:
             return jsonify(error="Session expired"),401
         if a is not None and was_signed and not valid and request.endpoint not in public:
-            return redirect(url_for("login", expired=1),303)
+            return redirect(url_for("login", **({"expired": 1} if expired else {})),303)
         if request.method=="POST" and (not session.get("csrf") or not equal(request.form.get("csrf",""),session["csrf"])):
             abort(403)
         if a is None:
