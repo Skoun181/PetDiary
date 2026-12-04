@@ -33,3 +33,7 @@ Die ZIP-Export-/Importfunktion wurde nach erfolgreichen Integrationstests und Do
 ## Version 0.0.6
 
 Kostenverwaltung mit Mehrfachverknüpfungen, PDF-Gesundheitsakte und Dark Mode. SQLite-Schema 3 wird beim Start automatisch angelegt; bestehende Einzelverknüpfungen werden übernommen. Portable ZIPs aus Schema 1 und 2 sind importierbar. Vor dem Update ein externes Backup erstellen und das bestehende Volume beibehalten. Für einen Downgrade eine Sicherung aus der früheren Version und ein separates Volume verwenden.
+
+## Version 0.0.7
+
+Optionales authentik-SSO, SSO-Übersicht, integrierte Hilfe und konfigurierbare Sitzungsgrenzen. Setup-Token schützt neue Installationen. Schema 4 erhält die dokumentierte Medikamentenhistorie. Vor dem Update eine separate SQLite-Sicherung anlegen; bestehendes Volume und lokale Zugangsdaten beibehalten. Erneut anmelden. Alte Schema-1–3-ZIPs bleiben importierbar.

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.7 – authentik, Sitzungsbegrenzung und Medikamentenhistorie (4. Dezember 2026)
+
+- Optionales OIDC-SSO mit Gruppenfreigabe, PKCE, State und ID-Token-Prüfung; lokaler Login bleibt verfügbar.
+- Einstellungsübersicht für SSO und integrierte Hilfe für authentik und Home Assistant.
+- Serverseitiger Auto-Logout nach 30 Minuten Inaktivität oder maximal 480 Minuten; beide Werte konfigurierbar.
+- Einmaliges Setup-Token für neue Installationen und Begrenzung von Anmeldeversuchen.
+- Additive Schema-4-Migration und Erhalt dokumentierter Medikamentengaben bei Planänderungen. Portable ZIPs aus Schema 1–3 bleiben importierbar.
+- Vor Upgrade externe Sicherung anlegen, bestehendes Volume behalten. Erneut anmelden.
+
 ## 0.0.6 – Kosten, Gesundheitsakte als PDF und Dark Mode
 
 - Kostenverwaltung je Tier mit Kategorien, Jahresfilter, Erstattungen, Eigenanteil, Diagrammbalken und optionaler Verknüpfung zu Akteneinträgen/Rechnungsanhängen.

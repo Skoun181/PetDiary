@@ -1,0 +1,63 @@
+<a class="back" href="{{ url_for('settings') }}#sso">← Zurück zu SSO / authentik</a>
+<p class="eyebrow">HILFE · ANMELDUNG</p><h1>SSO mit authentik einrichten</h1>
+<p class="muted">Schritt für Schritt zur zusätzlichen Anmeldung. Du brauchst ein lokales PetDiary-Administratorkonto, Zugriff auf authentik und den Docker-Stack sowie eine vertrauenswürdige HTTPS-Adresse.</p>
+<section class="card guide">
+<h2>1. HTTPS und DNS vorbereiten</h2>
+<p>Lege einen DNS-Namen für PetDiary an und richte einen HTTPS-Reverse-Proxy mit gültigem Zertifikat ein. Leite auf den tatsächlich veröffentlichten PetDiary-Host-Port weiter (Container-Port 8080). Der Container muss authentik ebenfalls per DNS und vertrauenswürdigem HTTPS erreichen. Teste zunächst den lokalen Login über die neue HTTPS-Adresse.</p>
+</section>
+<section class="card guide">
+<h2>2. Gruppe in authentik anlegen</h2>
+<p>Unter <strong>Directory → Groups → Create</strong> eine dedizierte Gruppe anlegen, z. B. <code>petdiary-admins</code>. Nur Personen hinzufügen, die sämtliche Tierdaten verwalten dürfen. Eine bestehende Gruppe ist ebenfalls möglich; ihr Name muss später exakt mit der Docker-Variable übereinstimmen. Keine Superuser-Rechte erforderlich.</p>
+<h2>3. Anwendung und Provider erstellen</h2>
+<p>Unter <strong>Applications → Applications → Create with provider</strong> eine Anwendung anlegen, beispielsweise PetDiary mit Slug <code>petdiary</code>. OAuth2/OpenID Provider auswählen.</p>
+<dl class="passport-grid">
+<div><dt>Client-Typ</dt><dd>Confidential</dd></div>
+<div><dt>Verfahren</dt><dd>Authorization Code + PKCE S256 (durch PetDiary)</dd></div>
+<div><dt>Authorization Flow</dt><dd>Implicit consent oder gewünschter Consent-Flow</dd></div>
+<div><dt>Client ID</dt><dd>z. B. petdiary</dd></div>
+<div><dt>Client Secret</dt><dd>Generieren und sicher aufbewahren</dd></div>
+<div><dt>Signing Key</dt><dd>Gültiger RSA-Signaturschlüssel</dd></div>
+<div><dt>Encryption Key</dt><dd>Leer</dd></div>
+<div><dt>Issuer mode</dt><dd>Eigener Issuer pro Provider</dd></div>
+</dl>
+<label>Redirect URI (Strict, keine Wildcards)<input readonly value="{{ sso.redirect_uri if sso.enabled else 'https://PETDIARY-DOMAIN/auth/oidc/callback' }}"></label>
+<p class="muted">Bei einer anderen Domain die URI entsprechend anpassen; sie muss in Provider und Docker exakt übereinstimmen.</p>
+<h2>4. Scopes und Gruppenfreigabe</h2>
+<p>Unter <strong>Advanced protocol settings</strong> die Standard-Scope-Mappings <code>openid</code> und <code>profile</code> auswählen sowie <strong>Include claims in ID token</strong> aktivieren. Der signierte ID-Token muss <code>groups</code> als Liste von Gruppennamen enthalten.</p>
+<p>In der Anwendung unter <strong>Policy / Group / User Bindings</strong> die gewünschte Gruppe binden. Binding aktivieren, nicht negieren. Keine unnötigen weiteren Freigaben hinzufügen. PetDiary prüft die Gruppe zusätzlich selbst.</p>
+</section>
+<section class="card guide">
+<h2>5. Docker-Stack ergänzen</h2>
+<p>Das bestehende Volume und den Port beibehalten, vorher ein Backup erstellen. Im bestehenden Service den Abschnitt <code>environment</code> ergänzen (nicht doppelt anlegen). Beispielwerte durch die eigene Konfiguration ersetzen.</p>
+<pre><code>environment:
+  COOKIE_SECURE: "1"
+  PETDIARY_OIDC_ISSUER: "https://AUTHENTIK-DOMAIN/application/o/petdiary/"
+  PETDIARY_OIDC_CLIENT_ID: "petdiary"
+  PETDIARY_OIDC_CLIENT_SECRET: "${PETDIARY_OIDC_CLIENT_SECRET}"
+  PETDIARY_OIDC_REDIRECT_URI: "https://PETDIARY-DOMAIN/auth/oidc/callback"
+  PETDIARY_OIDC_GROUP: "petdiary-admins"
+  PETDIARY_SESSION_IDLE_MINUTES: "30"
+  PETDIARY_SESSION_MAX_MINUTES: "480"</code></pre>
+<p>Den echten Client Secret separat in den Stack-Variablen hinterlegen, nie in Git oder Screenshots veröffentlichen. Issuer aus dem OpenID-Discovery-Dokument exakt übernehmen, einschließlich eines abschließenden Schrägstrichs. Stack neu deployen. Bei Secure Cookie muss auch der lokale Login über HTTPS erfolgen.</p>
+<h3>Aktuelle Konfiguration dieser Instanz</h3>
+{% include "sso_details.html" %}
+</section>
+<section class="card guide">
+<h2>6. Anmeldung und Auto-Logout testen</h2>
+<ol>
+<li>Bestehende Sitzung geöffnet lassen und im privaten Browserfenster lokal anmelden.</li>
+<li>Abmelden, dann <strong>Mit authentik anmelden</strong> wählen. Erlaubten Benutzer testen; ein Konto außerhalb der Gruppe muss abgewiesen werden.</li>
+<li>Zum Timeout-Test vorübergehend <code>PETDIARY_SESSION_IDLE_MINUTES: "1"</code> setzen und neu deployen. Ohne Aktivität muss die Sitzung ablaufen. Danach gewünschten Wert wiederherstellen.</li>
+<li>Lokale Passwortbestätigung für Backup, Kontodaten und API-Token prüfen. Sie bleibt auch nach SSO erforderlich.</li>
+</ol>
+<p>Standard: 30 Minuten Inaktivität, maximal 480 Minuten. Der Logout beendet nur die PetDiary-Sitzung, nicht die zentrale authentik-Sitzung. Gruppen werden beim Login geprüft. Ungespeicherte Eingaben können bei Ablauf verloren gehen.</p>
+<h2>7. Häufige Fehler</h2>
+<dl class="guide-faq">
+<dt>SSO-Schaltfläche fehlt</dt><dd>Vollständige Umgebungsvariablen, HTTPS-URLs, Secure Cookie und hinterlegten Secret prüfen. Container neu deployen.</dd>
+<dt>Dein authentik-Konto ist nicht freigegeben</dt><dd>Gruppenname einschließlich Groß-/Kleinschreibung, Gruppenmitgliedschaft, profile-Mapping und Include claims in ID token prüfen.</dd>
+<dt>OIDC-Anmeldung fehlgeschlagen</dt><dd>Redirect URI, Client ID/Secret, Issuer und RSA-Signaturschlüssel abgleichen. DNS/TLS und Container-Logs prüfen. Keine Sicherheitsprüfung deaktivieren.</dd>
+<dt>authentik nicht erreichbar</dt><dd>Lokale Anmeldung verwenden. Zum Deaktivieren von SSO die OIDC-Variablen entfernen und neu deployen; lokale Daten bleiben erhalten.</dd>
+</dl>
+<p><a class="link" href="https://github.com/Skoun181/PetDiary/blob/stable/docs/AUTHENTIK.md">Ausführliche Projektdokumentation ↗</a></p>
+</section>
+<a class="button secondary" href="{{ url_for('settings') }}#sso">Zurück zu den Einstellungen</a>

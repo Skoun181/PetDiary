@@ -13,16 +13,19 @@ Verwalte Tierprofile, Impfungen, Medikamentenpläne und Tierarztbesuche auf dein
 - 📄 Export der Gesundheitsakte als PDF
 - 🖼️ Anhänge, Datenexport und Import als ZIP
 - 🌙 Dark Mode
-- 🏠 Home-Assistant-Anbindung
+- 🏠 Home-Assistant-Anbindung mit integrierter Hilfe
+- 🔐 Optionales authentik-SSO, lokaler Login weiterhin verfügbar
+- ⏱️ Automatische Abmeldung (30 Minuten Inaktivität / maximal 8 Stunden)
+- 💊 Medikamentenhistorie bleibt bei Planänderungen erhalten
 
 ## Installation über Docker Compose
 
-Für Docker Hub Stable **0.0.6**:
+Für Docker Hub Stable **0.0.7**:
 
 ```yaml
 services:
   petdiary:
-    image: skoun181/petdiary:0.0.6
+    image: skoun181/petdiary:0.0.7
     container_name: petdiary
     restart: unless-stopped
     ports:
@@ -45,9 +48,7 @@ Stack in Dockhand oder Portainer deployen, dann `http://SERVER-IP:8080` aufrufen
 
 ## 🔑 Einmaliges Setup-Token – wo finde ich es?
 
-**Stable 0.0.6 von Docker Hub (`0.0.6`, `stable` und `latest` auf diesem Versionsstand):** **Es wird kein Setup-Token verlangt.** Einfach beim ersten Aufruf Benutzernamen und Passwort festlegen.
-
-**Develop aus GitHub Container Registry (`ghcr.io/skoun181/petdiary:develop`):** Bei einer frischen Installation erscheint **„Einmaliges Setup-Token“**. Es wird im Container automatisch als `/data/setup-token` erstellt.
+**Stable 0.0.7 und Develop:** Bei einer frischen Installation erscheint **„Einmaliges Setup-Token“**. Es wird im Container automatisch als `/data/setup-token` erstellt. Ältere Stable-Versionen bis 0.0.6 benötigen kein Token. Bestehende Admin-Konten bleiben gültig.
 
 **In Dockhand:**
 1. **Containers → petdiary-develop → Terminal / Console** öffnen.
@@ -67,17 +68,21 @@ docker exec petdiary-develop cat /data/setup-token
 
 Bei anderem Containernamen z. B. `docker exec petdiary cat /data/setup-token` verwenden.
 
-**Alternative:** In Develop kann ein eigenes Token per Umgebungsvariable `PETDIARY_SETUP_TOKEN` gesetzt werden; dann muss die Datei nicht existieren. Nach abgeschlossener Ersteinrichtung wird kein neues Setup-Token benötigt.
+**Alternative:** Es kann ein eigenes Token per Umgebungsvariable `PETDIARY_SETUP_TOKEN` gesetzt werden; dann muss die Datei nicht existieren. Nach abgeschlossener Ersteinrichtung wird kein neues Setup-Token benötigt.
 
 **Sicherheit:** Das Setup-Token vertraulich behandeln – niemals öffentlich teilen oder in Screenshots zeigen.
 
 [📖 Vollständige Anleitung: Setup-Token, Dockhand und Fehlerbehebung](https://github.com/Skoun181/PetDiary/blob/stable/docs/SETUP_TOKEN.md)
 
+## Optional: authentik-SSO
+
+Unter Einstellungen → SSO / authentik findest du Konfigurationsstatus und eine Anleitung über **?**. Die Einrichtung erfolgt über Docker-Umgebungsvariablen und HTTPS. Der lokale Login bleibt verfügbar. Nur ausdrücklich berechtigte Gruppenmitglieder erhalten Zugriff auf die gemeinsamen Tierdaten. [SSO-Anleitung](https://github.com/Skoun181/PetDiary/blob/stable/docs/AUTHENTIK.md).
+
 ## Stable und Develop
 
 | Kanal | Image |
 | --- | --- |
-| Stable 0.0.6 | `skoun181/petdiary:0.0.6` |
+| Stable 0.0.7 | `skoun181/petdiary:0.0.7` |
 | Aktuelles Stable-Tag | `skoun181/petdiary:stable` |
 | Entwicklerversion (separat testen) | `ghcr.io/skoun181/petdiary:develop` |
 

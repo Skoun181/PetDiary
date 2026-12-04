@@ -1,0 +1,12 @@
+<label>Issuer<input readonly value="{{ sso.issuer or 'Nicht gesetzt' }}" spellcheck="false"></label>
+<label>Client ID<input readonly value="{{ sso.client_id or 'Nicht gesetzt' }}" spellcheck="false"></label>
+<label>Redirect URI<input readonly value="{{ sso.redirect_uri or 'Nicht gesetzt' }}" spellcheck="false"></label>
+<label>Benötigte Gruppe<input readonly value="{{ sso.group or 'Nicht gesetzt' }}" spellcheck="false"></label>
+<dl class="passport-grid sso-summary">
+<div><dt>Client Secret</dt><dd>{{ 'Hinterlegt (verborgen)' if sso.secret_set else 'Nicht hinterlegt' }}</dd></div>
+<div><dt>Secure Cookie (HTTPS)</dt><dd>{{ 'Aktiviert' if sso.secure_cookie else 'Nicht aktiviert' }}</dd></div>
+<div><dt>Lokaler Login</dt><dd>Verfügbar</dd></div>
+<div><dt>Aktuelle Anmeldung</dt><dd>{{ sso.login_method }}</dd></div>
+<div><dt>Inaktivitäts-Timeout</dt><dd>{{ sso.idle_minutes }} Minuten</dd></div>
+<div><dt>Maximale Sitzungsdauer</dt><dd>{{ sso.max_minutes }} Minuten</dd></div>
+</dl>

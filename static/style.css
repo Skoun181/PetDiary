@@ -65,3 +65,13 @@ button[aria-busy="true"]{opacity:.65;cursor:progress}
 @media print{:root[data-theme="dark"]{color-scheme:light;--ink:#183d37;--muted:#5a716a;--paper:#fff;--white:#fff;--line:#dce8e1;--green-dark:#05614f}}
 
 .cost-record-picker{border:1px solid var(--line);border-radius:12px;padding:14px;margin:18px 0;min-width:0}.cost-record-picker legend{font-weight:700;padding:0 6px}.cost-record-options{max-height:340px;overflow:auto}.cost-record-option{display:flex;gap:10px;align-items:flex-start;border-bottom:1px solid var(--line);padding:9px 4px;margin:0;cursor:pointer}.cost-record-option input{width:auto;min-width:18px;margin-top:5px;accent-color:var(--green)}.cost-record-meta{display:block}.cost-linked{display:grid;gap:5px;margin:10px 0 16px}.cost-linked a{font-size:14px;overflow-wrap:anywhere}
+/* Settings help links and self-contained integration guides. */
+.settings-card-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}
+.settings-card-heading h2{margin:0;align-self:center}
+.help-link{display:inline-grid;place-items:center;flex:none;width:36px;height:36px;border:1px solid var(--line);border-radius:50%;color:var(--green-dark);background:var(--paper);font-weight:800;font-size:18px;text-decoration:none}
+.help-link:hover{border-color:var(--green);background:var(--mint);text-decoration:none}
+.guide h2:not(:first-child){border-top:1px solid var(--line);padding-top:18px;margin-top:24px}
+.guide pre{max-width:100%;overflow:auto;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:13px;line-height:1.55;tab-size:2}
+.guide li{margin:6px 0;overflow-wrap:anywhere}
+.guide-faq dt{font-weight:700;margin-top:12px}.guide-faq dd{margin:4px 0 12px;color:var(--muted)}
+.sso-summary{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
