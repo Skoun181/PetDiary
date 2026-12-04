@@ -361,7 +361,7 @@ class PetDiaryTest(unittest.TestCase):
             meta=json.loads(archive.read("manifest.json"))
             raw=archive.read("petdiary.sqlite3")
             self.assertEqual(meta["schema_version"],4)
-            self.assertEqual(meta["app_version"],"0.0.6")
+            self.assertEqual(meta["app_version"],(Path(__file__).resolve().parents[1] / "VERSION").read_text().strip())
             self.assertEqual(hashlib.sha256(raw).hexdigest(),meta["database_sha256"])
             self.assertEqual(meta["counts"]["attachments"],1)
             self.assertEqual(meta["counts"]["costs"],1)
