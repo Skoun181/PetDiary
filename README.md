@@ -1,13 +1,13 @@
-# 🐾 PetDiary 0.0.6
+# 🐾 PetDiary 0.0.7
 
 **Self-hosted · Docker · SQLite · Home Assistant**
 
 
 Private, ressourcenschonende Tiergesundheitsakte für den eigenen Docker-Server. Keine Cloud, kein JavaScript-Framework, keine zusätzliche Datenbank. Deutschsprachige Weboberfläche in Mintgrün und Petrol, inspiriert von modernen Tiergesundheits-Apps.
 
-**Status:** Version 0.0.6 – Kostenverwaltung mit mehreren Aktenverknüpfungen pro Rechnung, PDF-Gesundheitsakte und Dark Mode. Aktuelle Veröffentlichungen und Versions-Tags unter [GitHub Releases](https://github.com/Skoun181/PetDiary/releases) und [Docker Hub](https://hub.docker.com/r/skoun181/petdiary/tags). Ein lokales Administratorkonto pro Installation; keine Mehrbenutzerverwaltung.
+**Status:** Version 0.0.7 – optionales authentik-SSO, automatische Abmeldung, integrierte Hilfe und verbesserte Medikamentenhistorie. Aktuelle Veröffentlichungen und Versions-Tags unter [GitHub Releases](https://github.com/Skoun181/PetDiary/releases) und [Docker Hub](https://hub.docker.com/r/skoun181/petdiary/tags). Ein lokales Administratorkonto pro Installation; keine Mehrbenutzerverwaltung.
 
-[📖 Bebilderte Bedienungsanleitung](docs/USER_GUIDE.md) · [🏠 Home Assistant](docs/HOME_ASSISTANT.md) · [📦 Backup und Umzug](docs/BACKUP_MIGRATION.md) · [🔐 Setup-Token](docs/SETUP_TOKEN.md) · [🔑 Passwort zurücksetzen](docs/PASSWORD_RESET.md) · [Änderungen](CHANGELOG.md)
+[📖 Bebilderte Bedienungsanleitung](docs/USER_GUIDE.md) · [🏠 Home Assistant](docs/HOME_ASSISTANT.md) · [🔐 authentik-SSO](docs/AUTHENTIK.md) · [📦 Backup und Umzug](docs/BACKUP_MIGRATION.md) · [🔐 Setup-Token](docs/SETUP_TOKEN.md) · [🔑 Passwort zurücksetzen](docs/PASSWORD_RESET.md) · [Änderungen](CHANGELOG.md)
 
 ![Gesundheitsakte – schematische Illustration](docs/images/tierakte.svg)
 
@@ -45,6 +45,15 @@ GET /api/v1/medications?days=7 liefert geplante Gaben ab dem heutigen Tag (optio
 ### Präparatekatalog A–Z (0.0.3)
 
 Der Katalog enthält 607 unterschiedliche Bezeichnungen (einschließlich vorhandener Präparatevarianten). Die bereitgestellten A–Z-Listen umfassen 343 Katzen- und 468 Hundeeinträge, zusammen 540 unterschiedliche Namen. 458 davon wurden neu ergänzt. Gemeinsame Handels- und Wirkstoffnamen werden nur einmal gespeichert. Die Vorschläge der Tierart erscheinen zuerst; Hinweise zeigen die Herkunftsliste und bewahren die Quellmarkierungen für Ergänzungs-/Pflegeprodukte, Humanarzneimittel bzw. mögliche Umwidmung und zu prüfende Varianten. Alle Einträge, auch unmarkierte, sind ungeprüft. Die Listen dienen ausschließlich der nachträglichen Dokumentation, nicht der Therapieauswahl. Freitext und bereits gespeicherte Namen sowie Pläne bleiben erhalten. Keine Dosierungen oder Indikationen aus den Listen übernommen. Permethrinhaltige Hundepräparate können für Katzen lebensgefährlich sein.
+
+## Neu in 0.0.7
+
+- Optionaler Login über authentik (OpenID Connect); die lokale Anmeldung bleibt verfügbar.
+- Unter **Einstellungen → SSO / authentik** werden Status, Issuer, Client ID, Redirect URI, Gruppe und Sitzungsdauer angezeigt. Der Client Secret bleibt verborgen.
+- Über **?** in den SSO- und Home-Assistant-Karten stehen Schritt-für-Schritt-Anleitungen mit YAML und Fehlerbehebung bereit.
+- Automatische Abmeldung nach 30 Minuten Inaktivität oder spätestens 8 Stunden, über Umgebungsvariablen konfigurierbar. Bestehende Browser-Sitzungen werden beim Update ungültig. Die Home-Assistant-API bleibt unabhängig von der Browser-Anmeldung.
+- Ersteinrichtung neuer Instanzen mit einmaligem Setup-Token; bestehende Konten benötigen kein neues Token.
+- SQLite-Schema 4 bewahrt dokumentierte Medikamentengaben einschließlich Präparat und Dosis bei Planänderungen. Ältere portable ZIPs aus Schema 1–3 bleiben importierbar. Vor dem Update zusätzlich eine externe SQLite-Sicherung erstellen.
 
 ## Neue Funktionen in 0.0.6
 
@@ -86,7 +95,7 @@ PetDiary kann die vollständige Tiergesundheitsakte direkt über den Browser als
 
 **Gut zu wissen:** PetDiary speichert sämtliche hochgeladenen Dateien bereits in SQLite. Die ZIP-Datei enthält `petdiary.sqlite3` (bereinigte, konsistente Kopie inklusive Bilder/PDFs) und `manifest.json` (Metadaten/Prüfsumme). Es wird kein zweiter Dateiordner benötigt. Der Export enthält **keine** Zugangsdaten der Quellinstanz, aber weiterhin persönliche Tier- und Halterdaten. Bewahre ihn geschützt auf.
 
-**Backup-Kompatibilität:** 0.0.6 exportiert Schema 3 und kann ältere Schema-1-ZIPs (0.0.5) und Schema-2-ZIPs (früherer 0.0.6-Stand) importieren. Bestehende Einzelverknüpfungen werden automatisch migriert. Beim Import eines Schema-1-Backups werden vorhandene Kostendaten der Zielinstanz ersetzt (leer); Schema-2-Backups übernehmen die vorhandenen Kosten und Einzelverknüpfungen. Schema-3-ZIPs sind nicht in älteren Versionen importierbar. Die browserlokale Designwahl ist nicht Teil des ZIPs.
+**Backup-Kompatibilität:** 0.0.7 exportiert Schema 4 und importiert auch ältere Schema-1-, Schema-2- und Schema-3-ZIPs. Medikamentenhistorie wird bei der Migration ergänzt. Für einen Rückstieg auf eine frühere Version die vor dem Upgrade erstellte Sicherung verwenden. 0.0.6 exportierte Schema 3 und unterstützte Schema 1 und 2. Bestehende Einzelverknüpfungen werden automatisch migriert. Beim Import eines Schema-1-Backups werden vorhandene Kostendaten der Zielinstanz ersetzt (leer); Schema-2-Backups übernehmen die vorhandenen Kosten und Einzelverknüpfungen. Schema-3-ZIPs sind nicht in älteren Versionen importierbar. Die browserlokale Designwahl ist nicht Teil des ZIPs.
 
 ### Schritt 1 – Daten in PetDiary exportieren
 
@@ -297,29 +306,41 @@ docker pull ghcr.io/skoun181/petdiary:develop
 
 Bei `manifest unknown` oder `not found` zunächst den Publish-Workflow, den Image-Pfad und den Package-Zugriff prüfen.
 
-### F. Ersteinrichtung: Setup-Token in Stable und Develop
+### F. Ersteinrichtung und einmaliges Setup-Token
 
-**Stable 0.0.6 auf Docker Hub** (`skoun181/petdiary:0.0.6`): **kein Setup-Token erforderlich**. Öffne `http://SERVER-IP:8080` und lege dein Administratorkonto mit Passwort (12–256 Zeichen) an. Bei späteren Besuchen meldest du dich mit diesen Zugangsdaten an.
+Ab **Stable 0.0.7** und in Develop schützt ein einmaliges Setup-Token die erste Einrichtung ohne Admin-Konto. Das Token wird automatisch in `/data/setup-token` erzeugt. Stable 0.0.6 und ältere Versionen benötigen es nicht.
 
-**Develop über GHCR** (`ghcr.io/skoun181/petdiary:develop`): Bei einer frischen Installation ohne Admin-Konto wird ein **„Einmaliges Setup-Token“** verlangt. PetDiary erstellt es automatisch unter `/data/setup-token`.
-
-**In Dockhand:** **Containers → petdiary-develop → Terminal / Console** öffnen und `cat /data/setup-token` ausführen.
-
-**Per SSH auf dem Docker-Host:**
+In Dockhand den PetDiary-Container öffnen → **Terminal / Console** → `cat /data/setup-token` ausführen. Alternativ auf dem Docker-Host:
 
 ```sh
-docker exec petdiary-develop cat /data/setup-token
+docker exec petdiary cat /data/setup-token
 ```
 
-Wenn dein Container `petdiary` heißt, verwende stattdessen `docker exec petdiary cat /data/setup-token`. Bei der offiziellen Compose-Entwicklervorlage funktioniert auch `docker compose -f deploy/compose.develop.yaml exec petdiary cat /data/setup-token`.
-
-Gib den angezeigten Wert einmalig in der Ersteinrichtungsmaske ein. Alternativ kann in Develop vor dem ersten Start das Geheimnis über `PETDIARY_SETUP_TOKEN` gesetzt werden; dann muss die Token-Datei nicht existieren. **Das Token wie ein Passwort behandeln und niemals öffentlich teilen.** Bereits eingerichtete Konten benötigen es nicht erneut.
-
-[**Alle Schritte für Dockhand und SSH sowie Fehlerbehebung**](docs/SETUP_TOKEN.md). Unter **Einstellungen** kannst du später dein Administratorkonto und den Home-Assistant-API-Token verwalten.
+Den tatsächlichen Containernamen verwenden. Bei gesetztem `PETDIARY_SETUP_TOKEN` gilt stattdessen dieses Geheimnis; die Datei muss nicht existieren. Token vertraulich behandeln. Im Browser das Token eingeben und das lokale Administratorkonto mit Passwort (12–256 Zeichen) anlegen. Bestehende Installationen mit Admin-Konto brauchen kein neues Token. [Ausführliche Anleitung](docs/SETUP_TOKEN.md).
 
 ![Dashboard – schematische Illustration](docs/images/dashboard.svg)
 
-**Sicherheit:** Die Beispielkonfiguration veröffentlicht Port 8080 auf allen Interfaces. Der erste Besucher kann das noch nicht eingerichtete Konto beanspruchen. Initial nur in einem vertrauenswürdigen Netz starten oder auf `127.0.0.1:8080:8080` beschränken und über einen SSH-Tunnel einrichten. Danach HTTPS-Reverse-Proxy verwenden, optional `COOKIE_SECURE=1` unter environment setzen, Netzwerkzugriff einschränken. Keine ungeschützte Internetfreigabe. Die Reverse-Proxy-Weiterleitung muss den HTTP-Port 8080 erreichen.
+**Sicherheit:** Initial nur im vertrauenswürdigen Netz oder über einen SSH-Tunnel einrichten. Für HTTPS am Reverse Proxy `COOKIE_SECURE=1` verwenden; der Proxy leitet an Port 8080 weiter. Bei `PETDIARY_TRUSTED_PROXY_IPS` ausschließlich die direkten Proxy-IP-Adressen angeben und den einzelnen X-Forwarded-For-Wert durch den Proxy überschreiben lassen.
+
+### G. Optional: authentik-SSO und Sitzungen
+
+Die lokale Anmeldung bleibt verfügbar. PetDiary hat weiterhin ein gemeinsames Administratorkonto pro Installation; jedes Mitglied der erlaubten Gruppe hat Zugriff auf denselben Datenbestand. Nur gezielt berechtigte Personen aufnehmen.
+
+```yaml
+environment:
+  COOKIE_SECURE: "1"
+  PETDIARY_OIDC_ISSUER: "https://AUTHENTIK-DOMAIN/application/o/petdiary/"
+  PETDIARY_OIDC_CLIENT_ID: "petdiary"
+  PETDIARY_OIDC_CLIENT_SECRET: "${PETDIARY_OIDC_CLIENT_SECRET}"
+  PETDIARY_OIDC_REDIRECT_URI: "https://PETDIARY-DOMAIN/auth/oidc/callback"
+  PETDIARY_OIDC_GROUP: "petdiary-admins"
+  PETDIARY_SESSION_IDLE_MINUTES: "30"
+  PETDIARY_SESSION_MAX_MINUTES: "480"
+```
+
+HTTPS, einen gültigen RSA-Signaturschlüssel, die exakte Strict Redirect URI, die Scopes openid und profile sowie Include claims in ID token konfigurieren. Den Client Secret separat in Stack-Variablen hinterlegen. Vollständige Schritte: [authentik-Anleitung](docs/AUTHENTIK.md) oder Einstellungen → SSO / authentik → **?**. Separate Provider für Stable und Develop verwenden. Bei aktivierten Secure Cookies auch lokal über HTTPS anmelden.
+
+Der Auto-Logout gilt auch ohne SSO. Statusabfragen und Home-Assistant-API verlängern keine Browser-Sitzung. Ungespeicherte Formulare können beim Ablauf verloren gehen. Die zentrale authentik-Sitzung wird beim Logout nicht beendet.
 
 ### Bestehende Installation aus der alten ENV-Version
 
@@ -421,3 +442,10 @@ Dauerhafte Branches: `stable` für die veröffentlichte Version, `develop` für 
 
 - [Home Assistant RESTful Sensor](https://www.home-assistant.io/integrations/sensor.rest/)
 - [EU-Heimtierausweis / Reisen mit Haustieren](https://europa.eu/youreurope/citizens/travel/carry/pets-and-other-animals/index_de.htm)
+
+
+### Develop mit vorhandenen Daten testen
+
+Die Develop-Compose-Dateien verwenden das eigene Volume `petdiary-develop-data`. Exportiere in Stable ein portables Backup und importiere es ausschließlich in Develop. Bei einem bereits genutzten Develop-Volume vor dem Upgrade zusätzlich dessen Datenbank per SQLite-Online-Backup sichern. Seit 0.0.7 ergänzt die Schema-4-Migration die bestehenden Tabellen und behält vorhandene Medikamentengaben. Der Import unterstützt auch ZIPs aus Schema 1 bis 3. Für einen Rückstieg auf eine frühere Version die vor dem Upgrade angelegte Kopie verwenden.
+
+Bei einer leeren Develop-Instanz zeigt `docker compose -f deploy/compose.develop.yaml exec petdiary cat /data/setup-token` das einmalige Setup-Token. Alternativ kann ein eigenes langes Token über `PETDIARY_SETUP_TOKEN` im Container gesetzt werden. Für HTTPS am Reverse Proxy `COOKIE_SECURE=1` setzen. Damit die Anmeldebegrenzung die einzelnen Clients erkennt, in `PETDIARY_TRUSTED_PROXY_IPS` die direkten Proxy-IP-Adressen angeben und den Proxy den einzelnen `X-Forwarded-For`-Wert überschreiben lassen. Bestehende Konten brauchen kein Setup-Token.

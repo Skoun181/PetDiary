@@ -1,21 +1,26 @@
 import os
 import hmac
+from ipaddress import ip_address
 import secrets
 import hashlib
 import time
 import threading
+from tempfile import SpooledTemporaryFile
 from werkzeug.security import generate_password_hash, check_password_hash
 import sqlite3
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 from contextlib import contextmanager
 from pathlib import Path
-from flask import Flask, abort, request, render_template, redirect, url_for, jsonify, flash, session
+from urllib.parse import urlsplit
+from flask import Request, Flask, abort, request, render_template, redirect, url_for, jsonify, flash, session
 from io import BytesIO
 from flask import send_file
 from backups import BackupError, MAX_ARCHIVE_BYTES, create_portable_backup, restore_portable_backup
 from finance import COST_SCHEMA, COST_CATEGORIES, parse_cents, euro, input_euro
 from health_report import health_pdf
+from medications import calendar_rows, effective_start
+from migrations import migrate, SCHEMA_VERSION
 from catalog import BREEDS, COLORS, SEX, CHIP_LOCATIONS, TATTOO_LOCATIONS, PRODUCTS, product_suggestions
 
 CATEGORIES = {"visit":"Termin", "vaccine":"Impfung", "exam":"Untersuchung", "lab":"Labor/Befund", "med":"Medikament", "worm":"Entwurmung", "weight":"Gewicht", "food":"Ernährung", "note":"Notiz", "reminder":"Erinnerung", "titer":"Tollwut-Antikörpertest", "parasite":"Parasitenbehandlung"}
@@ -54,13 +59,75 @@ def create_app(config=None):
         TZ=os.getenv("TZ","Europe/Berlin"), MAX_CONTENT_LENGTH=55*1024*1024,
         SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict",
         SESSION_COOKIE_SECURE=os.getenv("COOKIE_SECURE","0")=="1",
-        PERMANENT_SESSION_LIFETIME=timedelta(days=7))
+        PERMANENT_SESSION_LIFETIME=timedelta(hours=8), SESSION_REFRESH_EACH_REQUEST=False)
     if config:
         app.config.update(config)
+    # Keep local login operational even when optional OIDC settings are incomplete.
+    def minutes(key, default, minimum, maximum):
+        try:
+            value = int(app.config.get(key, os.getenv(key, str(default))))
+            if not minimum <= value <= maximum:
+                raise ValueError()
+            return value
+        except (TypeError, ValueError):
+            app.logger.warning("Invalid %s; using default %s", key, default)
+            return default
+
+    idle_seconds = minutes("PETDIARY_SESSION_IDLE_MINUTES", 30, 1, 1440) * 60
+    absolute_seconds = minutes("PETDIARY_SESSION_MAX_MINUTES", 480, 1, 10080) * 60
+    app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(seconds=absolute_seconds)
+    def setting(key, default=""):
+        return str(app.config.get(key, os.getenv(key, default))).strip()
+
+    issuer = setting("PETDIARY_OIDC_ISSUER")
+    client_id = setting("PETDIARY_OIDC_CLIENT_ID")
+    client_secret = setting("PETDIARY_OIDC_CLIENT_SECRET")
+    redirect_uri = setting("PETDIARY_OIDC_REDIRECT_URI")
+    required_group = setting("PETDIARY_OIDC_GROUP", "petdiary-admins")
+    oidc_client = None
+    oidc_context = ""
+    oidc_origin = ""
+    if any((issuer, client_id, client_secret, redirect_uri)):
+        try:
+            i, r = urlsplit(issuer), urlsplit(redirect_uri)
+            if (not all((issuer, client_id, client_secret, redirect_uri, required_group))
+                    or not app.config["SESSION_COOKIE_SECURE"]
+                    or any(u.scheme != "https" or not u.hostname or u.username or u.password
+                           or u.query or u.fragment for u in (i, r))
+                    or r.path != "/auth/oidc/callback"):
+                raise ValueError("OIDC requires complete HTTPS configuration")
+            from authlib.integrations.flask_client import OAuth
+            oauth = OAuth(app)
+            oidc_client = oauth.register(
+                name="authentik", client_id=client_id, client_secret=client_secret,
+                server_metadata_url=issuer.rstrip("/") + "/.well-known/openid-configuration",
+                client_kwargs={"scope": "openid profile", "code_challenge_method": "S256",
+                               "default_timeout": 10},
+            )
+            # Lax permits the top-level GET callback; all state-changing forms retain CSRF checks.
+            app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+            oidc_origin = "https://" + i.netloc
+            oidc_context = hashlib.sha256(
+                "\0".join((issuer, client_id, required_group)).encode()).hexdigest()
+        except Exception:
+            oidc_client = None
+            app.logger.warning("Optional OIDC configuration invalid; local login remains available")
+
     tz = ZoneInfo(app.config["TZ"])
+    app.config.setdefault("SETUP_TOKEN", os.getenv("PETDIARY_SETUP_TOKEN", ""))
+    app.config.setdefault("TRUSTED_PROXY_IPS", os.getenv("PETDIARY_TRUSTED_PROXY_IPS", ""))
+    proxies = {ip_address(value.strip()) for value in app.config["TRUSTED_PROXY_IPS"].split(",") if value.strip()}
     folder = Path(app.config["DATA_DIR"])
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "petdiary.sqlite3"
+    uploads = folder / ".uploads"
+    uploads.mkdir(mode=0o700, exist_ok=True)
+
+    class UploadRequest(Request):
+        def _get_file_stream(self, total_content_length, content_type, filename=None, content_length=None):
+            return SpooledTemporaryFile(max_size=500 * 1024, mode="w+b", dir=uploads)
+
+    app.request_class = UploadRequest
 
     @contextmanager
     def db():
@@ -75,21 +142,12 @@ def create_app(config=None):
             con.close()
 
     with db() as con:
+        if con.execute("PRAGMA user_version").fetchone()[0] > SCHEMA_VERSION:
+            raise RuntimeError("Die Datenbank gehört zu einer neueren PetDiary-Version.")
         con.execute("PRAGMA journal_mode=WAL")
         con.executescript(SCHEMA+COST_SCHEMA)
         con.execute("BEGIN IMMEDIATE")
-        for table, additions in (("pets", ("features","tattoo_location")), ("records", ("dose","dose_unit","duration","dose_times"))):
-            known={row["name"] for row in con.execute("PRAGMA table_info("+table+")")}
-            for col in additions:
-                if col not in known:
-                    con.execute("ALTER TABLE "+table+" ADD COLUMN "+col+" TEXT NOT NULL DEFAULT ''")
-        if "parent_id" not in {row["name"] for row in con.execute("PRAGMA table_info(records)")}:
-            con.execute("ALTER TABLE records ADD COLUMN parent_id INTEGER REFERENCES records(id) ON DELETE CASCADE")
-        con.execute("CREATE INDEX IF NOT EXISTS records_parent ON records(parent_id)")
-        # Migrate the previous single record link without touching the invoice amount.
-        con.execute("INSERT OR IGNORE INTO cost_records(cost_id,record_id) SELECT id,record_id FROM costs WHERE record_id IS NOT NULL")
-        con.execute("UPDATE costs SET record_id=NULL WHERE record_id IS NOT NULL")
-        con.execute("PRAGMA user_version=3")
+        migrate(con)
         con.executemany("INSERT OR IGNORE INTO products(name) VALUES (?)",[(p,) for p in PRODUCTS])
         con.execute("INSERT OR IGNORE INTO app_settings VALUES ('session_secret',?)",(secrets.token_hex(32),))
         app.secret_key=con.execute("SELECT value FROM app_settings WHERE key='session_secret'").fetchone()[0]
@@ -103,10 +161,22 @@ def create_app(config=None):
                 con.execute("INSERT OR IGNORE INTO app_settings VALUES ('api_token_hash',?)",
                             (hashlib.sha256(old_token.encode()).hexdigest(),))
         existing=con.execute("SELECT 1 FROM pets LIMIT 1").fetchone()
-        if existing and not con.execute("SELECT 1 FROM admin_account").fetchone():
+        admin_exists = con.execute("SELECT 1 FROM admin_account").fetchone()
+        if existing and not admin_exists:
             raise RuntimeError("Bestehende Tierdaten ohne Admin-Konto. Beim ersten Upgrade alte ADMIN_USER/ADMIN_PASSWORD einmalig bereitstellen.")
+        if not admin_exists and not app.config["SETUP_TOKEN"]:
+            token_file = folder / "setup-token"
+            try:
+                with os.fdopen(os.open(token_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as stream:
+                    stream.write(secrets.token_urlsafe(24) + "\n")
+            except FileExistsError:
+                pass
+            app.config["SETUP_TOKEN"] = token_file.read_text().strip()
+            if not app.config["SETUP_TOKEN"]:
+                raise RuntimeError("Die Setup-Token-Datei ist leer.")
     login_lock=threading.Lock()
-    failures=[]
+    failures={}
+    password_slots=threading.BoundedSemaphore(2)
 
     def today():
         return datetime.now(tz).date()
@@ -123,12 +193,26 @@ def create_app(config=None):
         with db() as con:
             return con.execute("SELECT * FROM admin_account WHERE id=1").fetchone()
 
-    def signed_in(a):
-        return a is not None and equal(session.get("version",""),a["session_version"])
+    def session_remaining():
+        now = int(time.time())
+        started = session.get("started_at")
+        activity = session.get("last_activity")
+        if type(started) is not int or type(activity) is not int or not started <= activity <= now:
+            return 0
+        return max(0, min(started + absolute_seconds, activity + idle_seconds) - now)
 
-    def start_session(a):
+    def signed_in(a):
+        return (a is not None and equal(session.get("version",""),a["session_version"])
+                and session_remaining() > 0
+                and ("oidc_context" not in session or
+                     (oidc_client is not None and equal(session["oidc_context"], oidc_context))))
+
+    def start_session(a, federated=False):
         session.clear()
         session["version"]=a["session_version"]
+        session["started_at"]=session["last_activity"]=int(time.time())
+        if federated:
+            session["oidc_context"]=oidc_context
         session.permanent=True
 
     def new_credentials():
@@ -155,20 +239,38 @@ def create_app(config=None):
                 return jsonify(error="Unauthorized"),401
             return
         a=account()
+        was_signed = "version" in session
+        expired = (was_signed and a is not None
+                   and equal(session.get("version",""),a["session_version"])
+                   and session_remaining() == 0)
+        valid = signed_in(a)
+        if was_signed and not valid:
+            session.clear()
+        public = ("login", "oidc_start", "oidc_callback")
+        session_endpoints = ("session_status", "session_activity")
+        if request.endpoint in session_endpoints and not valid:
+            return jsonify(error="Session expired"),401
+        if a is not None and was_signed and not valid and request.endpoint not in public:
+            return redirect(url_for("login", **({"expired": 1} if expired else {})),303)
         if request.method=="POST" and (not session.get("csrf") or not equal(request.form.get("csrf",""),session["csrf"])):
             abort(403)
         if a is None:
             if request.endpoint!="setup":
                 return redirect(url_for("setup"),303)
         elif request.endpoint=="setup":
-            return redirect(url_for("home" if signed_in(a) else "login"),303)
-        elif request.endpoint!="login" and not signed_in(a):
+            return redirect(url_for("home" if valid else "login"),303)
+        elif request.endpoint not in public and not valid:
             return redirect(url_for("login"),303)
+        if valid and request.endpoint != "session_status":
+            session["last_activity"] = int(time.time())
 
     @app.route("/setup",methods=["GET","POST"])
     def setup():
         if request.method=="POST":
             try:
+                token=app.config["SETUP_TOKEN"]
+                if token and not equal(request.form.get("setup_token",""),token):
+                    abort(403)
                 username,password=new_credentials()
                 with db() as con:
                     result=con.execute("INSERT OR IGNORE INTO admin_account VALUES (1,?,?,?)",
@@ -180,7 +282,7 @@ def create_app(config=None):
                 return redirect(url_for("home"),303)
             except ValueError as e:
                 flash(str(e))
-        return page("setup")
+        return page("setup", setup_token_required=bool(app.config["SETUP_TOKEN"]))
 
     @app.route("/login",methods=["GET","POST"])
     def login():
@@ -188,21 +290,102 @@ def create_app(config=None):
         if signed_in(a):
             return redirect(url_for("home"),303)
         if request.method=="POST":
+            address = request.remote_addr or "unknown"
+            if proxies:
+                try:
+                    if ip_address(address) in proxies:
+                        address = str(ip_address(request.headers.get("X-Forwarded-For", "").strip()))
+                except ValueError:
+                    pass
             with login_lock:
-                now=time.monotonic()
-                failures[:]=[t for t in failures if now-t<60]
-                if len(failures)>=5:
-                    return page("login",login_error="Zu viele Anmeldeversuche. Bitte in einer Minute erneut versuchen."),429
-                password=request.form.get("password","")
-                username=request.form.get("username","").strip()
-                valid=bool(a and len(password)<=256 and check_password_hash(a["password_hash"],password) and equal(username,a["username"]))
-                if not valid:
-                    failures.append(now)
-                    return page("login",login_error="Benutzername oder Passwort ist falsch."),401
-                failures.clear()
+                now = time.monotonic()
+                for key, (_, expires) in list(failures.items()):
+                    if expires <= now:
+                        del failures[key]
+                attempts, expires = failures.get(address, (0, now + 60))
+                if attempts >= 5 or (address not in failures and len(failures) >= 4096):
+                    return page("login", login_error="Zu viele Anmeldeversuche. Bitte in einer Minute erneut versuchen."),429
+                failures[address] = (attempts + 1, expires)
+            if not password_slots.acquire(blocking=False):
+                return page("login", login_error="Anmeldung ausgelastet. Bitte erneut versuchen."),429
+            try:
+                password = request.form.get("password","")
+                username = request.form.get("username","").strip()
+                valid = bool(a and len(password)<=256 and check_password_hash(a["password_hash"],password) and equal(username,a["username"]))
+            finally:
+                password_slots.release()
+            if not valid:
+                return page("login", login_error="Benutzername oder Passwort ist falsch."),401
+            with login_lock:
+                failures.pop(address, None)
             start_session(a)
             return redirect(url_for("home"),303)
-        return page("login")
+        return page("login", login_error="Du wurdest automatisch abgemeldet. Bitte melde dich erneut an." if request.args.get("expired") == "1" else None)
+
+    @app.post("/auth/oidc/login")
+    def oidc_start():
+        if oidc_client is None:
+            abort(404)
+        if signed_in(account()):
+            return redirect(url_for("home"),303)
+        session.clear()
+        session["oidc_started"] = int(time.time())
+        try:
+            return oidc_client.authorize_redirect(redirect_uri)
+        except Exception:
+            session.clear()
+            app.logger.warning("OIDC authorization could not be started")
+            return page("login", login_error="authentik ist momentan nicht erreichbar. Die lokale Anmeldung bleibt möglich."),503
+
+    @app.get("/auth/oidc/callback")
+    def oidc_callback():
+        if oidc_client is None:
+            abort(404)
+        if signed_in(account()):
+            return redirect(url_for("home"),303)
+        started = session.pop("oidc_started", None)
+        phase = "callback_session"
+        try:
+            if type(started) is not int or not 0 <= int(time.time()) - started <= 600:
+                raise ValueError("Missing or expired OIDC transaction")
+            # Authlib validates state, PKCE exchange, ID token signature, audience and nonce.
+            # Only the validated ID token claims are used for authorization, not user input.
+            phase = "token_exchange_and_validation"
+            token = oidc_client.authorize_access_token()
+            claims = token.get("userinfo")
+            phase = "verified_identity"
+            if claims and claims.get("iss") != issuer:
+                phase = "issuer_mismatch"
+            if (not token.get("id_token") or not claims or claims.get("iss") != issuer
+                    or not isinstance(claims.get("sub"), str) or not claims["sub"]):
+                raise ValueError("Missing verified OIDC identity")
+            phase = "group_authorization"
+            groups = claims.get("groups")
+            if not isinstance(groups, list) or required_group not in groups:
+                session.clear()
+                app.logger.warning("OIDC login rejected: phase=group_authorization groups_present=%s", isinstance(groups, list))
+                return page("login", login_error="Dein authentik-Konto ist nicht für PetDiary freigegeben."),403
+            a = account()
+            if a is None:
+                raise ValueError("Local account not initialized")
+            start_session(a, federated=True)
+            return redirect(url_for("home"),303)
+        except Exception as exc:
+            session.clear()
+            # Never log exception messages, callback URLs, authorization codes or tokens.
+            error = getattr(exc, "error", None)
+            if not isinstance(error, str) or error not in ("invalid_client", "invalid_grant", "invalid_request", "unauthorized_client", "access_denied", "invalid_scope", "mismatching_state", "server_error", "temporarily_unavailable"):
+                error = "unspecified"
+            app.logger.warning("OIDC login rejected: phase=%s type=%s code=%s", phase, type(exc).__name__, error)
+            return page("login", login_error="Anmeldung mit authentik fehlgeschlagen. Du kannst dich weiterhin lokal anmelden."),401
+
+    @app.get("/session/status")
+    def session_status():
+        return jsonify(remaining=session_remaining())
+
+    @app.post("/session/activity")
+    def session_activity():
+        return jsonify(remaining=session_remaining())
 
     @app.post("/logout")
     def logout():
@@ -242,7 +425,44 @@ def create_app(config=None):
                 abort(400)
         with db() as con:
             token_active=con.execute("SELECT 1 FROM app_settings WHERE key='api_token_hash'").fetchone() is not None
-        return page("settings",username=account()["username"],token_active=token_active,new_token=new_token)
+        return page("settings",username=account()["username"],token_active=token_active,new_token=new_token,
+                    sso=sso_details())
+
+    def sso_details():
+        # Never pass the client secret to a template. Also hide URLs with embedded credentials.
+        def visible_url(value):
+            if not value:
+                return ""
+            try:
+                parsed = urlsplit(value)
+                if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+                        or parsed.query or parsed.fragment):
+                    return "Ungültige HTTPS-URL – Konfiguration prüfen"
+            except ValueError:
+                return "Ungültige HTTPS-URL – Konfiguration prüfen"
+            return value
+
+        return {
+            "enabled": oidc_client is not None,
+            "configured": any((issuer, client_id, client_secret, redirect_uri)),
+            "issuer": visible_url(issuer),
+            "client_id": client_id,
+            "redirect_uri": visible_url(redirect_uri),
+            "group": required_group,
+            "secret_set": bool(client_secret),
+            "secure_cookie": app.config["SESSION_COOKIE_SECURE"],
+            "idle_minutes": idle_seconds // 60,
+            "max_minutes": absolute_seconds // 60,
+            "login_method": "authentik (OIDC)" if "oidc_context" in session else "Lokal",
+        }
+
+    @app.get("/help/sso")
+    def help_sso():
+        return page("help_sso", sso=sso_details())
+
+    @app.get("/help/home-assistant")
+    def help_home_assistant():
+        return page("help_home_assistant")
 
     def backup_error(message, status=400):
         if "application/json" in request.headers.get("Accept", ""):
@@ -309,13 +529,17 @@ def create_app(config=None):
         r.headers["X-Content-Type-Options"]="nosniff"
         r.headers["Referrer-Policy"]="no-referrer"
         r.headers["X-Frame-Options"]="SAMEORIGIN"
-        r.headers.setdefault("Content-Security-Policy","default-src 'self'; style-src 'self'; img-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'")
+        # Some browsers apply form-action to redirects after a form submission.
+        form_action = "'self'"
+        if oidc_client is not None and request.endpoint in ("login", "oidc_start", "oidc_callback"):
+            form_action += " " + oidc_origin
+        r.headers.setdefault("Content-Security-Policy","default-src 'self'; style-src 'self'; img-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action "+form_action+"; frame-ancestors 'self'")
         if request.endpoint != "static":
             r.headers["Cache-Control"]="no-store"
         return r
 
     def page(screen, **kwargs):
-        return render_template("index.html",screen=screen,categories=CATEGORIES,csrf=csrf(),today=today().isoformat(),cost_categories=COST_CATEGORIES,euro=euro,input_euro=input_euro,breeds=BREEDS,colors=COLORS,sex_options=SEX,chip_locations=CHIP_LOCATIONS,tattoo_locations=TATTOO_LOCATIONS,**kwargs)
+        return render_template("index.html",screen=screen,categories=CATEGORIES,csrf=csrf(),today=today().isoformat(),cost_categories=COST_CATEGORIES,euro=euro,input_euro=input_euro,breeds=BREEDS,colors=COLORS,sex_options=SEX,chip_locations=CHIP_LOCATIONS,tattoo_locations=TATTOO_LOCATIONS,oidc_enabled=oidc_client is not None,session_remaining=session_remaining(),**kwargs)
 
     def item(con,table,pk):
         # table is chosen solely by server code
@@ -354,25 +578,7 @@ def create_app(config=None):
         return {"status":"ok"}
 
     def medication_rows(con, start, end, pid=None):
-        sql="""SELECT r.*, p.name AS pet FROM records r JOIN pets p ON p.id=r.pet_id
-               WHERE r.kind='med' AND r.duration!='' AND r.day<=?"""
-        args=[end.isoformat()]
-        if pid is not None:
-            sql+=" AND r.pet_id=?"
-            args.append(pid)
-        checks={(r["record_id"],r["day"],r["clock"]) for r in con.execute("SELECT * FROM dose_checks WHERE day BETWEEN ? AND ?",(start.isoformat(),end.isoformat()))}
-        result=[]
-        for r in con.execute(sql,args):
-            first=date.fromisoformat(r["day"])
-            last=first+timedelta(days=int(r["duration"])-1)
-            current=max(start,first)
-            while current<=min(end,last):
-                day=current.isoformat()
-                for clock in r["dose_times"].split(","):
-                    moment=datetime.fromisoformat(day+"T"+clock).replace(tzinfo=tz) if clock else None
-                    result.append(dict(id=f'{r["id"]}:{day}:{clock}',record_id=r["id"],entry_id=r["parent_id"] or r["id"],pet_id=r["pet_id"],pet=r["pet"],title=r["title"],product=r["product"],dose=r["dose"],unit=r["dose_unit"],day=day,time=clock,scheduled_at=moment.isoformat() if moment else None,done=(r["id"],day,clock) in checks))
-                current+=timedelta(days=1)
-        return sorted(result,key=lambda r:(r["day"],r["time"],r["pet"],r["record_id"]))
+        return calendar_rows(con, start, end, tz, pid)
 
     @app.get("/api/v1/medications")
     def api_medications():
@@ -400,12 +606,17 @@ def create_app(config=None):
             abort(400)
         with db() as con:
             r=item(con,"records",rid)
-            if r["kind"]!="med" or not r["duration"] or clock not in r["dose_times"].split(",") or not date.fromisoformat(r["day"])<=day<=date.fromisoformat(r["day"])+timedelta(days=int(r["duration"])-1):
-                abort(400)
             if request.form.get("action")=="undo":
                 con.execute("DELETE FROM dose_checks WHERE record_id=? AND day=? AND clock=?",(rid,day.isoformat(),clock))
             elif request.form.get("action")=="mark":
-                con.execute("INSERT OR IGNORE INTO dose_checks VALUES (?,?,?)",(rid,day.isoformat(),clock))
+                if r["kind"]!="med" or not r["duration"] or clock not in r["dose_times"].split(","):
+                    abort(400)
+                first = date.fromisoformat(r["day"])
+                effective = date.fromisoformat(r["schedule_from"] or r["day"])
+                if not max(first, effective) <= day <= first + timedelta(days=int(r["duration"])-1):
+                    abort(400)
+                con.execute("""INSERT OR IGNORE INTO dose_checks(record_id,day,clock,product,dose,dose_unit)
+                               VALUES (?,?,?,?,?,?)""",(rid,day.isoformat(),clock,r["product"],r["dose"],r["dose_unit"]))
             else: abort(400)
         return redirect(url_for("home",week=request.form.get("week",day.isoformat()),pet=request.form.get("pet",""))+"#med-calendar",303)
 
@@ -708,22 +919,23 @@ def create_app(config=None):
                         rid=con.execute("INSERT INTO records (pet_id,"+",".join(RECORD_FIELDS)+") VALUES ("+",".join("?" for _ in range(len(RECORD_FIELDS)+1))+")",[pid,*d.values()]).lastrowid
                     else:
                         done=record["done"] if record["due"]==d["due"] else 0
-                        con.execute("UPDATE records SET "+",".join(k+"=?" for k in RECORD_FIELDS)+",done=? WHERE id=?",[*d.values(),done,rid])
+                        schedule_from=effective_start(con,record,d,today())
+                        con.execute("UPDATE records SET "+",".join(k+"=?" for k in RECORD_FIELDS)+",done=?,schedule_from=? WHERE id=?",[*d.values(),done,schedule_from,rid])
                     if d["product"]:
                         con.execute("INSERT OR IGNORE INTO products(name) VALUES (?)",(d["product"],))
-                    if record.get("id") and any(record.get(k,"")!=d[k] for k in ("kind","day","duration","dose_times","product","dose","dose_unit")):
-                        con.execute("DELETE FROM dose_checks WHERE record_id=?",(rid,))
                     if planned is not None:
                         retained={mid for mid,_ in planned if mid is not None}
                         for mid in existing.keys()-retained:
-                            con.execute("DELETE FROM records WHERE id=? AND parent_id=?",(mid,rid))
+                            if con.execute("SELECT 1 FROM dose_checks WHERE record_id=? LIMIT 1",(mid,)).fetchone():
+                                con.execute("UPDATE records SET duration='',dose_times='' WHERE id=? AND parent_id=?",(mid,rid))
+                            else:
+                                con.execute("DELETE FROM records WHERE id=? AND parent_id=?",(mid,rid))
                         for mid,med in planned:
                             if mid is None:
                                 con.execute("INSERT INTO records (pet_id,parent_id,"+",".join(RECORD_FIELDS)+") VALUES ("+",".join("?" for _ in range(len(RECORD_FIELDS)+2))+")",[pid,rid,*med.values()])
                             else:
-                                con.execute("UPDATE records SET "+",".join(k+"=?" for k in RECORD_FIELDS)+" WHERE id=? AND parent_id=?",[*med.values(),mid,rid])
-                                if any(existing[mid][k]!=med[k] for k in ("day","duration","dose_times","product","dose","dose_unit")):
-                                    con.execute("DELETE FROM dose_checks WHERE record_id=?",(mid,))
+                                schedule_from=effective_start(con,existing[mid],med,today())
+                                con.execute("UPDATE records SET "+",".join(k+"=?" for k in RECORD_FIELDS)+",schedule_from=? WHERE id=? AND parent_id=?",[*med.values(),schedule_from,mid,rid])
                             con.execute("INSERT OR IGNORE INTO products(name) VALUES (?)",(med["product"],))
                     con.executemany("INSERT INTO attachments(record_id,name,mime,data) VALUES (?,?,?,?)",[(rid,*f) for f in uploads])
                     return redirect(url_for("pet_detail",pid=pid),303)
@@ -788,7 +1000,7 @@ def create_app(config=None):
 
     @app.errorhandler(413)
     def too_large(e):
-        return "Upload zu groß (max. 55 MB pro Anfrage).",413
+        return "Backup-ZIP zu groß (max. 256 MiB)." if request.endpoint=="backup_import" else "Upload zu groß (max. 55 MiB pro Anfrage).",413
 
     return app
 

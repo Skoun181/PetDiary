@@ -1,13 +1,13 @@
 # Einmaliges Setup-Token – PetDiary Ersteinrichtung
 
-**Wichtig: Stable 0.0.6 auf Docker Hub benötigt kein Setup-Token.** Bei der Stable-Installation kannst du direkt den Admin-Benutzernamen und dein Passwort (12–256 Zeichen) im Browser anlegen.
+**Ab Stable 0.0.7 und in Develop ist bei einer frischen Installation ein einmaliges Setup-Token erforderlich.** Stable 0.0.6 und ältere Versionen benötigen noch kein Token.
 
-**Die Develop-Version** (`ghcr.io/skoun181/petdiary:develop`) schützt die erstmalige Admin-Einrichtung mit einem einmaligen Setup-Token. Es wird bei einem neuen Container ohne Admin-Konto automatisch erzeugt und im Datenvolume unter **`/data/setup-token`** gespeichert.
+**PetDiary ab 0.0.7** schützt die erstmalige Admin-Einrichtung mit einem einmaligen Setup-Token. Es wird bei einem neuen Container ohne Admin-Konto automatisch erzeugt und im Datenvolume unter **`/data/setup-token`** gespeichert.
 
 ## 1. Setup-Token in Dockhand abrufen
 
 1. **Dockhand → Containers** öffnen.
-2. **petdiary-develop** wählen (oder deinen eigenen Containernamen).
+2. **petdiary** oder **petdiary-develop** wählen (oder deinen eigenen Containernamen).
 3. **Terminal / Console** öffnen.
 4. Folgenden Befehl ausführen:
 
@@ -40,7 +40,7 @@ Der Pfad `/data/setup-token` liegt **im Container**, nicht notwendigerweise dire
 
 ## 3. Alternative: selbst definiertes Setup-Token
 
-Beim ersten Start kannst du in der Develop-Installation ein eigenes langes, zufälliges Geheimnis über **`PETDIARY_SETUP_TOKEN`** als Container-Umgebungsvariable setzen. Dann wird der konfigurierte Wert für die Ersteinrichtung verwendet; die automatisch erzeugte Datei muss nicht existieren. Geheimnisse niemals in einem öffentlichen Repository hinterlegen.
+Beim ersten Start kannst du in deiner Installation ein eigenes langes, zufälliges Geheimnis über **`PETDIARY_SETUP_TOKEN`** als Container-Umgebungsvariable setzen. Dann wird der konfigurierte Wert für die Ersteinrichtung verwendet; die automatisch erzeugte Datei muss nicht existieren. Geheimnisse niemals in einem öffentlichen Repository hinterlegen.
 
 ## 4. Häufige Probleme
 

@@ -8,6 +8,8 @@ PetDiary ab Version 0.0.4 liefert Erinnerungen für die kommenden 365 Tage (eins
 
 *Schematische Vorschau nach einem erfolgreich eingerichteten Dashboard im dunklen Design; fiktiver Tiername und Beispieltermine.*
 
+Ab 0.0.7 öffnet das **?** oben rechts unter **Einstellungen → Home Assistant** eine integrierte Anleitung mit REST- und Dashboard-YAML. Die API selbst bleibt unverändert.
+
 ## 1. Voraussetzungen
 
 - Laufender PetDiary-Container und Home Assistant.

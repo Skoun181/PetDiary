@@ -1,0 +1,179 @@
+<a class="back" href="{{ url_for('settings') }}#home-assistant">← Zurück zu Home Assistant</a>
+<p class="eyebrow">HILFE · INTEGRATION</p><h1>Home Assistant einrichten</h1>
+<p class="muted">PetDiary liefert Erinnerungen und Medikamentengaben über eine lesende REST-API. Keine HACS-Erweiterung erforderlich.</p>
+<section class="card guide">
+<h2>1. Verbindung vorbereiten</h2>
+<p>Home Assistant muss die PetDiary-Adresse erreichen können. Bei getrennten Netzen eine gezielte Firewall-Freigabe vom HA-System zum PetDiary-Host und dessen veröffentlichtem Port einrichten. HTTPS bevorzugen. Zugriff auf <code>configuration.yaml</code> und <code>secrets.yaml</code> sicherstellen.</p>
+<h2>2. API-Token in PetDiary erstellen</h2>
+<p>Unter <a href="{{ url_for('settings') }}#home-assistant">Einstellungen → Home Assistant</a> das aktuelle <strong>lokale PetDiary-Passwort</strong> eingeben und <strong>Token erstellen</strong> wählen. Den einmalig angezeigten Token sicher kopieren. Einen bereits funktionierenden Token weiterverwenden; ein neuer widerruft den alten. Es wird kein Home-Assistant-Long-Lived-Access-Token benötigt.</p>
+</section>
+<section class="card guide">
+<h2>3. secrets.yaml ergänzen</h2>
+<p>Die vom HA-System erreichbare PetDiary-Basisadresse und den tatsächlichen PetDiary-Token einsetzen. Das Leerzeichen hinter Bearer muss erhalten bleiben. Die vorhandenen Secrets beibehalten.</p>
+<pre><code>petdiary_url: "https://PETDIARY-DOMAIN/api/v1/reminders?days=365"
+petdiary_medication_url: "https://PETDIARY-DOMAIN/api/v1/medications?days=1"
+petdiary_authorization: "Bearer DEIN_PETDIARY_API_TOKEN"</code></pre>
+<h2>4. configuration.yaml ergänzen</h2>
+<p>Den folgenden REST-Abschnitt übernehmen. Falls bereits ein <code>rest:</code>-Abschnitt existiert, die beiden Ressourcen dort hinzufügen, nicht einen zweiten Schlüssel anlegen.</p>
+<pre><code>{% raw %}# In configuration.yaml übernehmen; vorhandenen rest:-Abschnitt zusammenführen.
+rest:
+  - resource: !secret petdiary_url
+    headers:
+      Authorization: !secret petdiary_authorization
+    scan_interval: 300
+    timeout: 10
+    sensor:
+      - name: "PetDiary Erinnerungen"
+        unique_id: petdiary_reminders
+        value_template: "{{ value_json.count }}"
+        json_attributes:
+          - reminders
+          - next
+          - overdue
+          - due_today
+          - as_of
+        icon: mdi:paw
+      - name: "PetDiary Überfällig"
+        unique_id: petdiary_overdue
+        value_template: "{{ value_json.overdue }}"
+        icon: mdi:calendar-alert
+
+  - resource: !secret petdiary_medication_url
+    headers:
+      Authorization: !secret petdiary_authorization
+    scan_interval: 60
+    timeout: 10
+    sensor:
+      - name: "PetDiary Medikamente heute"
+        unique_id: petdiary_medications_today
+        value_template: "{{ value_json.count }}"
+        json_attributes:
+          - medications
+          - next
+          - due_count
+          - timezone
+        icon: mdi:pill
+      - name: "PetDiary Medikamente fällig"
+        unique_id: petdiary_medications_due
+        value_template: "{{ value_json.due_count }}"
+        icon: mdi:clock-alert-outline{% endraw %}</code></pre>
+<h2>5. Home Assistant prüfen und neu starten</h2>
+<p>Unter <strong>Entwicklerwerkzeuge → YAML</strong> die Konfiguration prüfen und Home Assistant neu starten. Unter <strong>Entwicklerwerkzeuge → Zustände</strong> nach den vier Sensoren suchen:</p>
+<ul>
+<li><code>sensor.petdiary_erinnerungen</code></li>
+<li><code>sensor.petdiary_uberfallig</code></li>
+<li><code>sensor.petdiary_medikamente_heute</code></li>
+<li><code>sensor.petdiary_medikamente_fallig</code></li>
+</ul>
+<p>Die tatsächlichen Entity-IDs können abweichen; dann die Dashboard-YAML entsprechend ändern. Der Wert 0 bedeutet keine offenen Einträge, nicht einen Fehler.</p>
+</section>
+<section class="card guide">
+<h2>6. Dashboard-Karte hinzufügen</h2>
+<p>Dashboard bearbeiten → Karte hinzufügen → Manuell. Die folgende YAML einfügen, Entity-IDs und URL in der letzten Zeile anpassen, anschließend speichern.</p>
+<pre><code>{% raw %}# Als manuelle Dashboard-Karte einfügen. Entity-IDs und URL anpassen.
+type: vertical-stack
+cards:
+  - type: grid
+    columns: 2
+    square: false
+    cards:
+      - type: tile
+        entity: sensor.petdiary_erinnerungen
+        name: Erinnerungen
+        icon: mdi:paw
+        color: primary
+      - type: tile
+        entity: sensor.petdiary_uberfallig
+        name: Überfällig
+        color: red
+      - type: tile
+        entity: sensor.petdiary_medikamente_heute
+        name: Medikamente heute
+        color: green
+      - type: tile
+        entity: sensor.petdiary_medikamente_fallig
+        name: Medikamente fällig
+        color: orange
+  - type: markdown
+    title: 📅 Kommende Erinnerungen
+    content: |
+      {% set rows = state_attr('sensor.petdiary_erinnerungen', 'reminders') %}
+      {% if rows is none or not has_value('sensor.petdiary_erinnerungen') %}
+      ⚠️ PetDiary ist derzeit nicht verfügbar.
+      {% elif not rows %}
+      ✅ Keine offenen Erinnerungen.
+      {% else %}
+      {% for r in rows %}
+      ### {{ r.title }}
+
+      🐾 **Tier:** {{ r.pet }}
+
+      📅 **Datum:** {{ as_timestamp(r.due) | timestamp_custom('%d.%m.%Y') }}
+
+      {% if r.days_left < 0 %}
+      🔴 Seit {{ r.days_left | abs }} Tagen überfällig
+      {% elif r.days_left == 0 %}
+      🟠 Heute fällig
+      {% elif r.days_left <= 7 %}
+      🟡 In {{ r.days_left }} Tagen
+      {% else %}
+      🟢 In {{ r.days_left }} Tagen
+      {% endif %}
+
+      ---
+      {% endfor %}
+      {% endif %}
+  - type: markdown
+    title: 💊 Medikamentenplan heute
+    content: |
+      {% set rows = state_attr('sensor.petdiary_medikamente_heute', 'medications') %}
+      {% if rows is none or not has_value('sensor.petdiary_medikamente_heute') %}
+      ⚠️ PetDiary ist derzeit nicht verfügbar.
+      {% elif not rows %}
+      ✅ Keine Medikamente für heute geplant.
+      {% else %}
+      {% for m in rows %}
+      ### {{ m.product }}
+
+      🐾 **Tier:** {{ m.pet }}
+
+      💊 **Menge:** {{ m.dose }} {{ m.unit }}
+
+      🕒 **Uhrzeit:** {{ m.time or 'Keine feste Uhrzeit' }}
+
+      {% if m.done %}
+      ✅ Bereits verabreicht
+      {% elif m.scheduled_at and as_timestamp(m.scheduled_at, 0) > as_timestamp(now()) %}
+      🔵 Einnahme geplant
+      {% else %}
+      🟠 Noch ausstehend – fällig
+      {% endif %}
+
+      ---
+      {% endfor %}
+      {% endif %}
+  - type: button
+    name: PetDiary öffnen
+    icon: mdi:paw
+    tap_action:
+      action: url
+      url_path: http://PETDIARY-SERVER:8080{% endraw %}</code></pre>
+</section>
+<section class="card guide">
+<h2>7. Testen und Fehler beheben</h2>
+<p>Die folgenden Endpunkte sind relativ zur PetDiary-Basisadresse:</p>
+<label>Erinnerungen<input readonly value="{{ url_for('api_reminders') }}?days=365"></label>
+<label>Medikamente heute<input readonly value="{{ url_for('api_medications') }}?days=1"></label>
+<p>Optional vom HA-System oder einem Rechner mit gleicher Netzwerk-Erreichbarkeit per Terminal testen. Token nur lokal einsetzen und nicht veröffentlichen; bei interaktiver Shell den Token verdeckt abfragen:</p>
+<pre><code>read -rs TOKEN
+curl -fsS -H "Authorization: Bearer $TOKEN" 'https://PETDIARY-DOMAIN/api/v1/reminders?days=365'
+unset TOKEN</code></pre>
+<dl class="guide-faq">
+<dt>HTTP 401 Unauthorized</dt><dd>PetDiary-Token in secrets.yaml prüfen, einschließlich Bearer und Leerzeichen. Nach Tokenwechsel Home Assistant neu laden bzw. neu starten.</dd>
+<dt>Nicht verfügbar / Timeout</dt><dd>Adresse, DNS, Firewall, Port, Zertifikat und HA-Protokolle prüfen.</dd>
+<dt>Sensor vorhanden, Karte leer</dt><dd>Entity-IDs und Attribute unter Zustände prüfen. Testeintrag in PetDiary erstellen und Abfrageintervall beachten.</dd>
+</dl>
+<p>Die API ist nur lesend; Gaben werden weiterhin in PetDiary dokumentiert. Die Web-Anmeldung und der Auto-Logout beeinflussen den API-Token nicht. Bei zeitkritischen Medikamentengaben nicht ausschließlich auf Polling verlassen.</p>
+<p><a class="link" href="https://github.com/Skoun181/PetDiary/blob/stable/docs/HOME_ASSISTANT.md">Ausführliche Projektdokumentation ↗</a> · <a class="link" href="https://www.home-assistant.io/integrations/rest/">Offizielle REST-Dokumentation ↗</a></p>
+</section>
+<a class="button secondary" href="{{ url_for('settings') }}#home-assistant">Zurück zu den Einstellungen</a>

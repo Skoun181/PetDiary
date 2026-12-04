@@ -1,4 +1,4 @@
-# PetDiary 0.0.6 – Bedienungsanleitung
+# PetDiary 0.0.7 – Bedienungsanleitung
 
 [Zurück zur README](../README.md) · [Passwort zurücksetzen](PASSWORD_RESET.md)
 
@@ -12,15 +12,17 @@ Die Bilder sind schematische Illustrationen auf Basis des Oberflächenaufbaus, k
 4. Du wirst auf die Übersicht weitergeleitet. Bei späteren Besuchen meldest du dich über die Login-Seite an.
 5. Unter **Einstellungen** kannst du das Konto ändern, dich abmelden und einen API-Token erzeugen.
 
-Keine Standard-Zugangsdaten, keine Pflicht-.env und keine Cloud-Anmeldung. Der erste Besucher kann die Ersteinrichtung beanspruchen. Richte den Dienst deshalb in einem vertrauenswürdigen Netz ein und verwende HTTPS für regulären Netzwerkzugriff.
+Keine Standard-Zugangsdaten, keine Pflicht-.env und keine Cloud-Anmeldung. Ab 0.0.7 schützt ein einmaliges Setup-Token die Ersteinrichtung. Richte den Dienst deshalb in einem vertrauenswürdigen Netz ein und verwende HTTPS für regulären Netzwerkzugriff.
 
 ### Einmaliges Setup-Token (Stable und Develop)
 
-- **Stable 0.0.6 (Docker Hub):** **Kein Token nötig.** Benutzernamen und Passwort im Browser anlegen.
-- **Develop (GHCR):** Bei der ersten Einrichtung nach **„Einmaliges Setup-Token“** gefragt? In Dockhand den Container `petdiary-develop` öffnen, unter **Terminal / Console** `cat /data/setup-token` eingeben. Alternativ auf dem Docker-Host: `docker exec petdiary-develop cat /data/setup-token`.
+- **Stable 0.0.7 und Develop:** Bei einer neuen Installation ist das Setup-Token erforderlich. Stable 0.0.6 benötigt es noch nicht.
+- **Dockhand:** Bei der ersten Einrichtung nach **„Einmaliges Setup-Token“** gefragt? In Dockhand den Container `petdiary-develop` öffnen, unter **Terminal / Console** `cat /data/setup-token` eingeben. Alternativ auf dem Docker-Host: `docker exec petdiary-develop cat /data/setup-token`.
 - Wenn `PETDIARY_SETUP_TOKEN` als Umgebungsvariable gesetzt ist, gilt dieser Wert statt der Datei. Bei bereits eingerichteten Konten wird kein neues Token benötigt.
 
 Das Token niemals öffentlich teilen. [Vollständige Setup-Anleitung](SETUP_TOKEN.md).
+
+Optional über authentik anmelden: [SSO konfigurieren](AUTHENTIK.md). Einstellungen → SSO / authentik und Home Assistant enthalten eigene Hilfeseiten. Die lokale Anmeldung bleibt verfügbar; standardmäßig endet jede Browser-Sitzung nach 30 Minuten Inaktivität oder maximal acht Stunden.
 
 ## 2. Dashboard und Tiere
 
