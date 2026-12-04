@@ -7,8 +7,9 @@
 <script src="{{ url_for('static',filename='theme.js') }}"></script>
 <link rel="stylesheet" href="{{ url_for('static',filename='style.css') }}">
 <script src="{{ url_for('static',filename='forms.js') }}" defer></script>
+{% if screen not in ['setup','login'] %}<script src="{{ url_for('static',filename='session.js') }}" defer></script>{% endif %}
 </head>
-<body>
+<body{% if screen not in ['setup','login'] %} data-session-remaining="{{ session_remaining }}" data-session-status="{{ url_for('session_status') }}" data-session-activity="{{ url_for('session_activity') }}" data-session-login="{{ url_for('login',expired=1) }}" data-session-csrf="{{ csrf }}"{% endif %}>
 <header class="top"><div class="top-inner"><a class="brand" href="{{ url_for('home') }}"><span class="logo">🐾</span> PetDiary<span class="brand-dot">.</span></a>{% if screen not in ['setup','login'] %}<nav><a href="{{ url_for('home') }}">Übersicht</a><a href="{{ url_for('reminders') }}">Erinnerungen</a><a href="{{ url_for('costs') }}">Kosten</a><a href="{{ url_for('settings') }}">Einstellungen</a></nav>{% endif %}</div></header>
 <main>
 {% for message in get_flashed_messages() %}<div class="alert">{{ message }}</div>{% endfor %}
@@ -23,14 +24,15 @@
 {% endmacro %}
 {% if screen in ['setup','login'] %}
 <section class="auth-layout"><div class="hero"><div><p class="eyebrow">DEINE PRIVATE TIERGESUNDHEITSAKTE</p><h1>{{ 'Willkommen bei PetDiary!' if screen=='setup' else 'Schön, dass du da bist!' }}</h1><p>{{ 'Erstelle dein lokales Administratorkonto. Deine Daten bleiben auf deinem Server.' if screen=='setup' else 'Melde dich an, um die Akten deiner Lieblinge zu öffnen.' }}</p></div></div>
-<form class="card editor auth-card" method="post">{{ csrf_field() }}
+<div class="card editor auth-card"><form class="editor" method="post" action="{{ url_for('setup' if screen=='setup' else 'login') }}">{{ csrf_field() }}
 <h2>{{ 'Konto erstellen' if screen=='setup' else 'Anmelden' }}</h2>
 {% if login_error %}<div class="alert" role="alert">{{ login_error }}</div>{% endif %}
 <label>Benutzername<input name="username" autocomplete="username" maxlength="80" required autofocus></label>
 <label>Passwort<input name="password" type="password" autocomplete="{{ 'new-password' if screen=='setup' else 'current-password' }}" maxlength="256" {% if screen=='setup' %}minlength="12"{% endif %} required></label>
 {% if setup_token_required %}<label>Einmaliges Setup-Token<input name="setup_token" type="password" required autocomplete="off" maxlength="256"></label>{% endif %}
 {% if screen=='setup' %}<label>Passwort wiederholen<input name="confirm_password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label><p class="muted">Mindestens 12 Zeichen. Führe die Ersteinrichtung nur in einem vertrauenswürdigen Netzwerk durch.</p>{% endif %}
-<button>{{ 'PetDiary einrichten' if screen=='setup' else 'Anmelden' }}</button></form></section>
+<button>{{ 'PetDiary einrichten' if screen=='setup' else ('Lokal anmelden' if oidc_enabled else 'Anmelden') }}</button></form>
+{% if screen=='login' and oidc_enabled %}<hr><form class="editor" method="post" action="{{ url_for('oidc_start') }}">{{ csrf_field() }}<button class="secondary" type="submit">Mit authentik anmelden</button></form>{% endif %}</div></section>
 {% elif screen=='settings' %}
 <p class="eyebrow">DEIN KONTO</p><h1>Einstellungen</h1>
 <section class="card"><h2>Erscheinungsbild</h2><label>Design<select id="theme-choice"><option value="system">System (automatisch)</option><option value="light">Hell</option><option value="dark">Dunkel</option></select></label><p class="muted">Die Auswahl wird in diesem Browser gespeichert.</p></section>
@@ -65,7 +67,7 @@
 <div id="backup-result" role="status" aria-live="polite" class="backup-result" hidden></div>
 <p class="muted">Sicherheits-Backups werden intern unter <code>/data/.petdiary-safety-backups/</code> gespeichert und enthalten aus Wiederherstellungsgründen auch die bisherigen Zugangsdaten der Zielinstanz. Sichere den Server und das Volume entsprechend.</p>
 </section>
-<section class="card"><h2>Abmelden</h2><form method="post" action="{{ url_for('logout') }}">{{ csrf_field() }}<button class="secondary">Abmelden</button></form></section>
+<section class="card"><h2>Abmelden</h2><p class="muted">Die PetDiary-Sitzung endet automatisch bei Inaktivität. Ein authentik-Login kann weiterhin am zentralen Anmeldedienst bestehen.</p><form method="post" action="{{ url_for('logout') }}">{{ csrf_field() }}<button class="secondary">Abmelden</button></form></section>
 {% elif screen=='home' %}
 <section class="hero"><div><p class="eyebrow">FÜR DEINE LIEBLINGE</p><h1>Hallo, Tierfreund!</h1><p>Die Gesundheit deiner Tiere. Alles an einem Ort.</p><a class="button" href="{{ url_for('pet_edit') }}">+ Tier hinzufügen</a></div><span class="hero-art" aria-hidden="true">🐾</span></section>
 <div class="section-title"><h2>Meine Tiere</h2><span class="muted">{{ pets|length }} Profile</span></div>

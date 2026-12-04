@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 from flask import Request, Flask, abort, request, render_template, redirect, url_for, jsonify, flash, session
 from io import BytesIO
 from flask import send_file
@@ -58,9 +59,60 @@ def create_app(config=None):
         TZ=os.getenv("TZ","Europe/Berlin"), MAX_CONTENT_LENGTH=55*1024*1024,
         SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict",
         SESSION_COOKIE_SECURE=os.getenv("COOKIE_SECURE","0")=="1",
-        PERMANENT_SESSION_LIFETIME=timedelta(days=7))
+        PERMANENT_SESSION_LIFETIME=timedelta(hours=8), SESSION_REFRESH_EACH_REQUEST=False)
     if config:
         app.config.update(config)
+    # Keep local login operational even when optional OIDC settings are incomplete.
+    def minutes(key, default, minimum, maximum):
+        try:
+            value = int(app.config.get(key, os.getenv(key, str(default))))
+            if not minimum <= value <= maximum:
+                raise ValueError()
+            return value
+        except (TypeError, ValueError):
+            app.logger.warning("Invalid %s; using default %s", key, default)
+            return default
+
+    idle_seconds = minutes("PETDIARY_SESSION_IDLE_MINUTES", 30, 1, 1440) * 60
+    absolute_seconds = minutes("PETDIARY_SESSION_MAX_MINUTES", 480, 1, 10080) * 60
+    app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(seconds=absolute_seconds)
+    def setting(key, default=""):
+        return str(app.config.get(key, os.getenv(key, default))).strip()
+
+    issuer = setting("PETDIARY_OIDC_ISSUER")
+    client_id = setting("PETDIARY_OIDC_CLIENT_ID")
+    client_secret = setting("PETDIARY_OIDC_CLIENT_SECRET")
+    redirect_uri = setting("PETDIARY_OIDC_REDIRECT_URI")
+    required_group = setting("PETDIARY_OIDC_GROUP", "petdiary-admins")
+    oidc_client = None
+    oidc_context = ""
+    oidc_origin = ""
+    if any((issuer, client_id, client_secret, redirect_uri)):
+        try:
+            i, r = urlsplit(issuer), urlsplit(redirect_uri)
+            if (not all((issuer, client_id, client_secret, redirect_uri, required_group))
+                    or not app.config["SESSION_COOKIE_SECURE"]
+                    or any(u.scheme != "https" or not u.hostname or u.username or u.password
+                           or u.query or u.fragment for u in (i, r))
+                    or r.path != "/auth/oidc/callback"):
+                raise ValueError("OIDC requires complete HTTPS configuration")
+            from authlib.integrations.flask_client import OAuth
+            oauth = OAuth(app)
+            oidc_client = oauth.register(
+                name="authentik", client_id=client_id, client_secret=client_secret,
+                server_metadata_url=issuer.rstrip("/") + "/.well-known/openid-configuration",
+                client_kwargs={"scope": "openid profile", "code_challenge_method": "S256",
+                               "default_timeout": 10},
+            )
+            # Lax permits the top-level GET callback; all state-changing forms retain CSRF checks.
+            app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+            oidc_origin = "https://" + i.netloc
+            oidc_context = hashlib.sha256(
+                "\0".join((issuer, client_id, required_group)).encode()).hexdigest()
+        except Exception:
+            oidc_client = None
+            app.logger.warning("Optional OIDC configuration invalid; local login remains available")
+
     tz = ZoneInfo(app.config["TZ"])
     app.config.setdefault("SETUP_TOKEN", os.getenv("PETDIARY_SETUP_TOKEN", ""))
     app.config.setdefault("TRUSTED_PROXY_IPS", os.getenv("PETDIARY_TRUSTED_PROXY_IPS", ""))
@@ -141,12 +193,26 @@ def create_app(config=None):
         with db() as con:
             return con.execute("SELECT * FROM admin_account WHERE id=1").fetchone()
 
-    def signed_in(a):
-        return a is not None and equal(session.get("version",""),a["session_version"])
+    def session_remaining():
+        now = int(time.time())
+        started = session.get("started_at")
+        activity = session.get("last_activity")
+        if type(started) is not int or type(activity) is not int or not started <= activity <= now:
+            return 0
+        return max(0, min(started + absolute_seconds, activity + idle_seconds) - now)
 
-    def start_session(a):
+    def signed_in(a):
+        return (a is not None and equal(session.get("version",""),a["session_version"])
+                and session_remaining() > 0
+                and ("oidc_context" not in session or
+                     (oidc_client is not None and equal(session["oidc_context"], oidc_context))))
+
+    def start_session(a, federated=False):
         session.clear()
         session["version"]=a["session_version"]
+        session["started_at"]=session["last_activity"]=int(time.time())
+        if federated:
+            session["oidc_context"]=oidc_context
         session.permanent=True
 
     def new_credentials():
@@ -173,15 +239,27 @@ def create_app(config=None):
                 return jsonify(error="Unauthorized"),401
             return
         a=account()
+        was_signed = "version" in session
+        valid = signed_in(a)
+        if was_signed and not valid:
+            session.clear()
+        public = ("login", "oidc_start", "oidc_callback")
+        session_endpoints = ("session_status", "session_activity")
+        if request.endpoint in session_endpoints and not valid:
+            return jsonify(error="Session expired"),401
+        if a is not None and was_signed and not valid and request.endpoint not in public:
+            return redirect(url_for("login", expired=1),303)
         if request.method=="POST" and (not session.get("csrf") or not equal(request.form.get("csrf",""),session["csrf"])):
             abort(403)
         if a is None:
             if request.endpoint!="setup":
                 return redirect(url_for("setup"),303)
         elif request.endpoint=="setup":
-            return redirect(url_for("home" if signed_in(a) else "login"),303)
-        elif request.endpoint!="login" and not signed_in(a):
+            return redirect(url_for("home" if valid else "login"),303)
+        elif request.endpoint not in public and not valid:
             return redirect(url_for("login"),303)
+        if valid and request.endpoint != "session_status":
+            session["last_activity"] = int(time.time())
 
     @app.route("/setup",methods=["GET","POST"])
     def setup():
@@ -239,7 +317,61 @@ def create_app(config=None):
                 failures.pop(address, None)
             start_session(a)
             return redirect(url_for("home"),303)
-        return page("login")
+        return page("login", login_error="Du wurdest automatisch abgemeldet. Bitte melde dich erneut an." if request.args.get("expired") == "1" else None)
+
+    @app.post("/auth/oidc/login")
+    def oidc_start():
+        if oidc_client is None:
+            abort(404)
+        if signed_in(account()):
+            return redirect(url_for("home"),303)
+        session.clear()
+        session["oidc_started"] = int(time.time())
+        try:
+            return oidc_client.authorize_redirect(redirect_uri)
+        except Exception:
+            session.clear()
+            app.logger.warning("OIDC authorization could not be started")
+            return page("login", login_error="authentik ist momentan nicht erreichbar. Die lokale Anmeldung bleibt möglich."),503
+
+    @app.get("/auth/oidc/callback")
+    def oidc_callback():
+        if oidc_client is None:
+            abort(404)
+        if signed_in(account()):
+            return redirect(url_for("home"),303)
+        started = session.pop("oidc_started", None)
+        try:
+            if type(started) is not int or not 0 <= int(time.time()) - started <= 600:
+                raise ValueError("Missing or expired OIDC transaction")
+            # Authlib validates state, PKCE exchange, ID token signature, audience and nonce.
+            # Only the validated ID token claims are used for authorization, not user input.
+            token = oidc_client.authorize_access_token()
+            claims = token.get("userinfo")
+            if (not token.get("id_token") or not claims or claims.get("iss") != issuer
+                    or not isinstance(claims.get("sub"), str) or not claims["sub"]):
+                raise ValueError("Missing verified OIDC identity")
+            groups = claims.get("groups")
+            if not isinstance(groups, list) or required_group not in groups:
+                session.clear()
+                return page("login", login_error="Dein authentik-Konto ist nicht für PetDiary freigegeben."),403
+            a = account()
+            if a is None:
+                raise ValueError("Local account not initialized")
+            start_session(a, federated=True)
+            return redirect(url_for("home"),303)
+        except Exception:
+            session.clear()
+            app.logger.warning("OIDC login rejected")
+            return page("login", login_error="Anmeldung mit authentik fehlgeschlagen. Du kannst dich weiterhin lokal anmelden."),401
+
+    @app.get("/session/status")
+    def session_status():
+        return jsonify(remaining=session_remaining())
+
+    @app.post("/session/activity")
+    def session_activity():
+        return jsonify(remaining=session_remaining())
 
     @app.post("/logout")
     def logout():
@@ -346,13 +478,17 @@ def create_app(config=None):
         r.headers["X-Content-Type-Options"]="nosniff"
         r.headers["Referrer-Policy"]="no-referrer"
         r.headers["X-Frame-Options"]="SAMEORIGIN"
-        r.headers.setdefault("Content-Security-Policy","default-src 'self'; style-src 'self'; img-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'")
+        # Some browsers apply form-action to redirects after a form submission.
+        form_action = "'self'"
+        if oidc_client is not None and request.endpoint in ("login", "oidc_start", "oidc_callback"):
+            form_action += " " + oidc_origin
+        r.headers.setdefault("Content-Security-Policy","default-src 'self'; style-src 'self'; img-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action "+form_action+"; frame-ancestors 'self'")
         if request.endpoint != "static":
             r.headers["Cache-Control"]="no-store"
         return r
 
     def page(screen, **kwargs):
-        return render_template("index.html",screen=screen,categories=CATEGORIES,csrf=csrf(),today=today().isoformat(),cost_categories=COST_CATEGORIES,euro=euro,input_euro=input_euro,breeds=BREEDS,colors=COLORS,sex_options=SEX,chip_locations=CHIP_LOCATIONS,tattoo_locations=TATTOO_LOCATIONS,**kwargs)
+        return render_template("index.html",screen=screen,categories=CATEGORIES,csrf=csrf(),today=today().isoformat(),cost_categories=COST_CATEGORIES,euro=euro,input_euro=input_euro,breeds=BREEDS,colors=COLORS,sex_options=SEX,chip_locations=CHIP_LOCATIONS,tattoo_locations=TATTOO_LOCATIONS,oidc_enabled=oidc_client is not None,session_remaining=session_remaining(),**kwargs)
 
     def item(con,table,pk):
         # table is chosen solely by server code
