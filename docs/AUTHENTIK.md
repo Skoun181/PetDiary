@@ -8,6 +8,8 @@ allgemeine Benutzergruppe. Lokale Ersteinrichtung und Passwort-Anmeldung bleiben
 erhalten. Passwortwechsel, API-Token-Verwaltung und Backup/Restore benötigen
 weiterhin das aktuelle **lokale** Admin-Passwort, auch nach einem OIDC-Login.
 
+In Develop findest du unter **Einstellungen → SSO / authentik** die tatsächlich geladenen Werte, den Konfigurationsstatus und die Session-Timeouts. Über **?** öffnest du die integrierte Schritt-für-Schritt-Hilfe. Secrets werden nicht angezeigt; die Einrichtung erfolgt weiterhin im Docker-Stack.
+
 ## Authentik vorbereiten
 
 1. Gruppe `petdiary-admins` erstellen; ausschließlich gewünschte Admins hinzufügen.

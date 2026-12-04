@@ -116,6 +116,40 @@ class OIDCSessionTests(unittest.TestCase):
         self.client = self.app.test_client()
         self.assertNotIn(b"Mit authentik anmelden", self.get("/login").data)
         self.assertEqual(self.local_login().status_code, 303)
+        settings = self.get("/settings")
+        self.assertEqual(settings.status_code, 200)
+        self.assertIn(b"Konfiguration unvollst", settings.data)
+        self.assertIn(b"Nicht hinterlegt", settings.data)
+        self.assertEqual(self.get("/help/sso").status_code, 200)
+
+    def test_integration_settings_and_help_are_authenticated(self):
+        for path in ("/settings", "/help/sso", "/help/home-assistant"):
+            response = self.get(path)
+            self.assertEqual(response.status_code, 303)
+            self.assertEqual(response.location, "/login")
+        self.assertEqual(self.local_login().status_code, 303)
+        response = self.get("/settings")
+        self.assertEqual(response.status_code, 200)
+        for value in (b"SSO / authentik", b"petdiary-admins", b"petdiary-develop",
+                      b"Hinterlegt (verborgen)", b"/help/sso", b"/help/home-assistant",
+                      b"1 Minuten", b"5 Minuten"):
+            self.assertIn(value, response.data)
+        self.assertNotIn(b"fake-client-secret", response.data)
+        sso = self.get("/help/sso")
+        self.assertEqual(sso.status_code, 200)
+        self.assertIn(b"Include claims in ID token", sso.data)
+        self.assertIn(b"${PETDIARY_OIDC_CLIENT_SECRET}", sso.data)
+        self.assertNotIn(b"fake-client-secret", sso.data)
+        ha = self.get("/help/home-assistant")
+        self.assertEqual(ha.status_code, 200)
+        self.assertIn(b"{{ value_json.count }}", ha.data)
+        self.assertIn(b"!secret petdiary_authorization", ha.data)
+        self.assertIn(b"Bearer DEIN_PETDIARY_API_TOKEN", ha.data)
+        self.assertNotIn(b"fake-client-secret", ha.data)
+
+    def test_help_displays_current_sso_login(self):
+        self.assertEqual(self.oidc_login(["petdiary-admins"]).status_code, 303)
+        self.assertIn(b"authentik (OIDC)", self.get("/settings").data)
 
     def test_activity_requires_csrf(self):
         self.local_login()

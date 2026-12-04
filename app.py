@@ -425,7 +425,44 @@ def create_app(config=None):
                 abort(400)
         with db() as con:
             token_active=con.execute("SELECT 1 FROM app_settings WHERE key='api_token_hash'").fetchone() is not None
-        return page("settings",username=account()["username"],token_active=token_active,new_token=new_token)
+        return page("settings",username=account()["username"],token_active=token_active,new_token=new_token,
+                    sso=sso_details())
+
+    def sso_details():
+        # Never pass the client secret to a template. Also hide URLs with embedded credentials.
+        def visible_url(value):
+            if not value:
+                return ""
+            try:
+                parsed = urlsplit(value)
+                if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+                        or parsed.query or parsed.fragment):
+                    return "Ungültige HTTPS-URL – Konfiguration prüfen"
+            except ValueError:
+                return "Ungültige HTTPS-URL – Konfiguration prüfen"
+            return value
+
+        return {
+            "enabled": oidc_client is not None,
+            "configured": any((issuer, client_id, client_secret, redirect_uri)),
+            "issuer": visible_url(issuer),
+            "client_id": client_id,
+            "redirect_uri": visible_url(redirect_uri),
+            "group": required_group,
+            "secret_set": bool(client_secret),
+            "secure_cookie": app.config["SESSION_COOKIE_SECURE"],
+            "idle_minutes": idle_seconds // 60,
+            "max_minutes": absolute_seconds // 60,
+            "login_method": "authentik (OIDC)" if "oidc_context" in session else "Lokal",
+        }
+
+    @app.get("/help/sso")
+    def help_sso():
+        return page("help_sso", sso=sso_details())
+
+    @app.get("/help/home-assistant")
+    def help_home_assistant():
+        return page("help_home_assistant")
 
     def backup_error(message, status=400):
         if "application/json" in request.headers.get("Accept", ""):

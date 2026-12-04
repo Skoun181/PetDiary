@@ -36,7 +36,14 @@
 {% elif screen=='settings' %}
 <p class="eyebrow">DEIN KONTO</p><h1>Einstellungen</h1>
 <section class="card"><h2>Erscheinungsbild</h2><label>Design<select id="theme-choice"><option value="system">System (automatisch)</option><option value="light">Hell</option><option value="dark">Dunkel</option></select></label><p class="muted">Die Auswahl wird in diesem Browser gespeichert.</p></section>
-<section class="card"><h2>Home Assistant</h2><p>API-Status: <strong>{{ 'Token aktiv' if token_active else 'Kein Token eingerichtet' }}</strong></p><p class="muted">Die API ist nur lesend. Ein neuer Token ersetzt den bisherigen. Bewahre ihn sicher auf; er wird nur nach Erstellung angezeigt.</p>
+<section class="card" id="sso">
+<div class="settings-card-heading"><h2>SSO / authentik</h2><a class="help-link" href="{{ url_for('help_sso') }}" aria-label="Hilfe zur Einrichtung von SSO / authentik" title="SSO einrichten">?</a></div>
+<p>SSO-Status: <strong>{{ 'Aktiviert' if sso.enabled else ('Konfiguration unvollständig oder ungültig' if sso.configured else 'Nicht eingerichtet') }}</strong></p>
+<p class="muted">Optionale Anmeldung über OpenID Connect (OIDC). Die lokale Anmeldung bleibt verfügbar. Alle freigegebenen Gruppenmitglieder erhalten Zugriff auf denselben Datenbestand.</p>
+{% include "sso_details.html" %}
+<p class="muted">Die Werte stammen aus der laufenden Container-Konfiguration. Änderungen erfolgen in Docker Compose bzw. den Stack-Variablen, nicht in diesem Formular. Aktiviert bedeutet konfiguriert, nicht dass authentik gerade erreichbar ist. Der Client Secret wird niemals angezeigt.</p>
+</section>
+<section class="card" id="home-assistant"><div class="settings-card-heading"><h2>Home Assistant</h2><a class="help-link" href="{{ url_for('help_home_assistant') }}" aria-label="Hilfe zur Einrichtung von Home Assistant" title="Home Assistant einrichten">?</a></div><p>API-Status: <strong>{{ 'Token aktiv' if token_active else 'Kein Token eingerichtet' }}</strong></p><p class="muted">Die API ist nur lesend. Ein neuer Token ersetzt den bisherigen. Bewahre ihn sicher auf; er wird nur nach Erstellung angezeigt.</p>
 {% if new_token %}<label>Neuer API-Token<input readonly value="{{ new_token }}" autocomplete="off" spellcheck="false"></label>{% endif %}
 <label>API-Endpunkt für Erinnerungen<input readonly value="{{ url_for('api_reminders', _external=false) }}?days=365"></label><label>API-Endpunkt für Medikamente<input readonly value="{{ url_for('api_medications', _external=false) }}?days=7"></label>
 <form method="post">{{ csrf_field() }}<label>Aktuelles Passwort<input name="current_password" type="password" autocomplete="current-password" required maxlength="256"></label><button name="action" value="generate">{{ 'Token ersetzen' if token_active else 'Token erstellen' }}</button> {% if token_active %}<button class="secondary" name="action" value="revoke">Token widerrufen</button>{% endif %}</form></section>
@@ -68,6 +75,10 @@
 <p class="muted">Sicherheits-Backups werden intern unter <code>/data/.petdiary-safety-backups/</code> gespeichert und enthalten aus Wiederherstellungsgründen auch die bisherigen Zugangsdaten der Zielinstanz. Sichere den Server und das Volume entsprechend.</p>
 </section>
 <section class="card"><h2>Abmelden</h2><p class="muted">Die PetDiary-Sitzung endet automatisch bei Inaktivität. Ein authentik-Login kann weiterhin am zentralen Anmeldedienst bestehen.</p><form method="post" action="{{ url_for('logout') }}">{{ csrf_field() }}<button class="secondary">Abmelden</button></form></section>
+{% elif screen=='help_sso' %}
+{% include "help_sso.html" %}
+{% elif screen=='help_home_assistant' %}
+{% include "help_home_assistant.html" %}
 {% elif screen=='home' %}
 <section class="hero"><div><p class="eyebrow">FÜR DEINE LIEBLINGE</p><h1>Hallo, Tierfreund!</h1><p>Die Gesundheit deiner Tiere. Alles an einem Ort.</p><a class="button" href="{{ url_for('pet_edit') }}">+ Tier hinzufügen</a></div><span class="hero-art" aria-hidden="true">🐾</span></section>
 <div class="section-title"><h2>Meine Tiere</h2><span class="muted">{{ pets|length }} Profile</span></div>
