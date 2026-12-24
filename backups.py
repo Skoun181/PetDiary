@@ -10,6 +10,7 @@ import logging
 import os
 import re
 import shutil
+from contextlib import closing
 import sqlite3
 import stat
 import tempfile
@@ -31,7 +32,7 @@ MAX_SAFETY_BACKUPS = 5
 LEGACY_TABLES = ("pets", "records", "pet_photos", "attachments", "products", "dose_checks")
 SCHEMA2_TABLES = LEGACY_TABLES + ("costs",)
 BACKUP_TABLES = SCHEMA2_TABLES + ("cost_records",)
-TABLES_BY_VERSION = {1: LEGACY_TABLES, 2: SCHEMA2_TABLES, 3: BACKUP_TABLES, 4: BACKUP_TABLES}
+TABLES_BY_VERSION = {1: LEGACY_TABLES, 2: SCHEMA2_TABLES, 3: BACKUP_TABLES, 4: BACKUP_TABLES, 5: BACKUP_TABLES}
 DELETE_ORDER = ("cost_records", "costs", "dose_checks", "attachments", "pet_photos", "records", "pets", "products")
 BACKUP_MEMBERS = {"manifest.json", "petdiary.sqlite3"}
 SAFETY_FOLDER = ".petdiary-safety-backups"
@@ -97,7 +98,7 @@ def _verify_tables(source, destination):
     entries = source.execute("SELECT type,name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").fetchall()
     tables = _source_tables(source)
     accepted = set(tables) | {"admin_account", "app_settings", "records_pet_day", "records_due",
-              "attachments_record", "records_parent"}
+              "attachments_record", "records_parent", "records_visit"}
     if "costs" in tables:
         accepted.add("costs_pet_day")
     if "cost_records" in tables:
@@ -111,6 +112,8 @@ def _verify_tables(source, destination):
         incoming = {row[1] for row in source.execute("PRAGMA table_info(" + table + ")")}
         installed = {row[1] for row in destination.execute("PRAGMA table_info(" + table + ")")}
         expected = installed - set(PLAN_COLUMNS.get(table, {})) if version < 4 else installed
+        if version < 5 and table == "records":
+            expected = expected - {"visit_id"}
         if not incoming or incoming != expected:
             raise BackupError("Die Datenbankstruktur ist nicht kompatibel (Tabelle " + table + ").")
     for table in ("app_settings", "admin_account"):
@@ -163,7 +166,7 @@ def create_portable_backup(database, data_dir, app_version):
         finally:
             sanitizing.close()
         # A copy of a WAL-mode database must not depend on an external -wal file.
-        with sqlite3.connect(snapshot) as con:
+        with closing(sqlite3.connect(snapshot)) as con, con:
             con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             con.execute("PRAGMA journal_mode=DELETE")
             # Purge freed pages containing historic credential hashes/keys from the snapshot.
@@ -272,7 +275,7 @@ def _safety_backup(database, data_dir):
     target = directory / filename
     try:
         _snapshot(database, target)
-        with sqlite3.connect(target) as connection:
+        with closing(sqlite3.connect(target)) as connection, connection:
             _check_db(connection)
         # Keep recent local recovery points without filling the persistent volume indefinitely.
         old = sorted((p for p in directory.glob("pre-import-*.sqlite3")
@@ -302,6 +305,10 @@ def _replace_data(source, destination, default_products):
             if not rows:
                 break
             destination.executemany("INSERT INTO " + table + " (" + names + ") VALUES (" + marks + ")", rows)
+    if destination.execute("""SELECT 1 FROM records r JOIN records v ON r.visit_id=v.id
+            WHERE r.pet_id!=v.pet_id OR v.kind!='visit' OR r.kind='visit'
+            OR r.parent_id IS NOT NULL OR v.parent_id IS NOT NULL""").fetchone():
+        raise BackupError("Ungültige Terminverknüpfung.")
     hydrate_dose_history(destination)
     destination.executemany("INSERT OR IGNORE INTO products(name) VALUES (?)", ((p,) for p in default_products))
     if destination.execute("SELECT 1 FROM costs c JOIN records r ON r.id=c.record_id WHERE c.pet_id!=r.pet_id OR r.parent_id IS NOT NULL").fetchone():

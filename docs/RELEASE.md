@@ -37,3 +37,10 @@ Kostenverwaltung mit Mehrfachverknüpfungen, PDF-Gesundheitsakte und Dark Mode. 
 ## Version 0.0.7
 
 Optionales authentik-SSO, SSO-Übersicht, integrierte Hilfe und konfigurierbare Sitzungsgrenzen. Setup-Token schützt neue Installationen. Schema 4 erhält die dokumentierte Medikamentenhistorie. Vor dem Update eine separate SQLite-Sicherung anlegen; bestehendes Volume und lokale Zugangsdaten beibehalten. Erneut anmelden. Alte Schema-1–3-ZIPs bleiben importierbar.
+
+## Version 0.0.8
+
+- Termine fassen Impfungen, Untersuchungen und weitere Untereinträge zusammen. Jeder Eintrag bleibt in seiner Kategorie sichtbar und kann eine eigene Erinnerung haben.
+- Neue Termine erfordern das Gewicht in kg. Bestehende Termine können ohne Nachtrag bearbeitet werden.
+- Die Terminauswahl zeigt den Tiernamen und berücksichtigt nur Termine desselben Tieres.
+- SQLite-Schema 5 speichert die Zuordnung. ZIP-Sicherungen aus Schema 1 bis 4 bleiben importierbar. Vor dem Update eine separate Sicherung erstellen und das bestehende Volume beibehalten.

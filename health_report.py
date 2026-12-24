@@ -27,8 +27,12 @@ def health_pdf(pet, records, attachments, checks, categories, created):
         if pet.get(key): story.append(para(label + ": " + str(pet[key])))
     story += [Spacer(1,12),para("Chronologische Gesundheitsakte","Heading1")]
     if not records: story.append(para("Noch keine Akteneinträge."))
+    visits={r["id"]:r for r in records if r["kind"]=="visit"}
     for row in records:
         story.append(para(row["day"] + " · " + categories.get(row["kind"],row["kind"]) + " · " + row["title"],"Heading2"))
+        visit=visits.get(row.get("visit_id"))
+        if visit:
+            story.append(para("Termin · " + visit["day"] + " · " + visit["title"], "Meta"))
         if row.get("parent_id"): story.append(para("Zusätzliches Präparat zum Akteneintrag Nr. " + str(row["parent_id"]), "Meta"))
         for key,label in (("vet","Praxis"),("product","Präparat"),("batch","Charge"),("valid_from","Gültig ab"),
                           ("valid_until","Gültig bis"),("weight","Gewicht (kg)"),("duration","Dauer (Tage)"),
