@@ -1,4 +1,4 @@
-# PetDiary 0.0.7 – Bedienungsanleitung
+# PetDiary 0.0.8 – Bedienungsanleitung
 
 [Zurück zur README](../README.md) · [Passwort zurücksetzen](PASSWORD_RESET.md)
 
@@ -16,7 +16,7 @@ Keine Standard-Zugangsdaten, keine Pflicht-.env und keine Cloud-Anmeldung. Ab 0.
 
 ### Einmaliges Setup-Token (Stable und Develop)
 
-- **Stable 0.0.7 und Develop:** Bei einer neuen Installation ist das Setup-Token erforderlich. Stable 0.0.6 benötigt es noch nicht.
+- **Stable ab 0.0.7 und Develop:** Bei einer neuen Installation ist das Setup-Token erforderlich. Stable 0.0.6 benötigt es noch nicht.
 - **Dockhand:** Bei der ersten Einrichtung nach **„Einmaliges Setup-Token“** gefragt? In Dockhand den Container `petdiary-develop` öffnen, unter **Terminal / Console** `cat /data/setup-token` eingeben. Alternativ auf dem Docker-Host: `docker exec petdiary-develop cat /data/setup-token`.
 - Wenn `PETDIARY_SETUP_TOKEN` als Umgebungsvariable gesetzt ist, gilt dieser Wert statt der Datei. Bei bereits eingerichteten Konten wird kein neues Token benötigt.
 
@@ -51,11 +51,15 @@ Speichere das Profil. Über **Profil bearbeiten** kannst du Angaben und Bild sp�
 
 ![Illustration der chronologischen Tierakte](images/tierakte.svg)
 
-Öffne ein Tier und wähle **+ Eintrag**. Die Akte ist nach Ereignisdatum absteigend sortiert und nach Kategorien filterbar.
+Öffne ein Tier und wähle **+ Termin**. Gib Titel, Datum und Gewicht in kg ein. Über **+ Untereintrag hinzufügen** kannst du zum Beispiel eine Impfung und eine Untersuchung mit eigenen Erinnerungen erfassen.
+
+Bestehende Einträge verknüpfst du über **Bearbeiten → Termin zuordnen**. Wähle **Ohne Termin**, um die Zuordnung zu lösen. Wenn du einen Termin löschst, bleiben die so verknüpften Einträge erhalten. Einträge mit gleichem Datum werden nicht automatisch zusammengeführt.
+
+Für einen unabhängigen Eintrag wähle **+ Einzelner Eintrag**. Die Akte ist nach Ereignisdatum absteigend sortiert und nach Kategorien filterbar.
 
 | Kategorie | Typische dokumentierte Angaben |
 |---|---|
-| Termin | Datum, Praxis, Anlass, Erinnerung |
+| Termin | Datum, Gewicht, Praxis, Anlass, Erinnerung, Untereinträge |
 | Impfung | Impfdatum, Impfstoff, Charge, Tierarzt, Gültigkeit |
 | Untersuchung | Datum, Ergebnis, Gewicht, Tierarzt, Befund |
 | Labor/Befund | Notizen, Untersuchungsergebnis, Dokument |
@@ -92,7 +96,7 @@ Der Bereich umfasst auch Vorsorgeeinträge wie Entwurmungen, Parasitenbehandlung
 
 Der Katalog enthält 607 unterschiedliche Bezeichnungen (einschließlich vorhandener Präparatevarianten). Die bereitgestellten A–Z-Listen umfassen 343 Katzen- und 468 Hundeeinträge, zusammen 540 unterschiedliche Namen. 458 davon wurden neu ergänzt. Gemeinsame Handels- und Wirkstoffnamen werden nur einmal gespeichert. Die Vorschläge der Tierart erscheinen zuerst; Hinweise zeigen die Herkunftsliste und bewahren die Quellmarkierungen für Ergänzungs-/Pflegeprodukte, Humanarzneimittel bzw. mögliche Umwidmung und zu prüfende Varianten. Alle Einträge, auch unmarkierte, sind ungeprüft. Die Listen dienen ausschließlich der nachträglichen Dokumentation, nicht der Therapieauswahl. Freitext und bereits gespeicherte Namen sowie Pläne bleiben erhalten. Keine Dosierungen oder Indikationen aus den Listen übernommen. Permethrinhaltige Hundepräparate können für Katzen lebensgefährlich sein.
 
-Bei einem Termin oder einer Untersuchung kannst du über **+ Medikament hinzufügen** mehrere Präparate in demselben Eintrag speichern. Bei Kategorie Medikament gibt es ein Hauptpräparat und weitere Medikamentenblöcke. Wähle bei jedem Präparat **Bereits verabreicht**, wenn es direkt in der Praxis gegeben wurde: Uhrzeit und Dauer sind dann nicht nötig; Menge und Einheit sind optional. Es entsteht kein offener Kalendereintrag. Wähle für die weitere Behandlung **Medikamentenplan anlegen**. Jedes zusätzliche Präparat hat sein eigenes Datum, seine Menge, Einheit, Dauer und optional bis zu zwölf Uhrzeiten. Ohne Uhrzeit wird eine tägliche Gabe ohne feste Uhrzeit erstellt. Die Gabe kann trotzdem einzeln abgehakt werden.
+Bei einem Termin wählst du **+ Untereintrag hinzufügen → Medikament**. Bei einer Untersuchung kannst du über **+ Medikament hinzufügen** mehrere Präparate in demselben Eintrag speichern. Bei Kategorie Medikament gibt es ein Hauptpräparat und weitere Medikamentenblöcke. Wähle bei jedem Präparat **Bereits verabreicht**, wenn es direkt in der Praxis gegeben wurde: Uhrzeit und Dauer sind dann nicht nötig; Menge und Einheit sind optional. Es entsteht kein offener Kalendereintrag. Wähle für die weitere Behandlung **Medikamentenplan anlegen**. Jedes zusätzliche Präparat hat sein eigenes Datum, seine Menge, Einheit, Dauer und optional bis zu zwölf Uhrzeiten. Ohne Uhrzeit wird eine tägliche Gabe ohne feste Uhrzeit erstellt. Die Gabe kann trotzdem einzeln abgehakt werden.
 
 ![Illustration eines Medikamentenplans](images/medikamentenplan.svg)
 

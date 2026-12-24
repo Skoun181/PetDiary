@@ -20,12 +20,12 @@ Verwalte Tierprofile, Impfungen, Medikamentenpläne und Tierarztbesuche auf dein
 
 ## Installation über Docker Compose
 
-Für Docker Hub Stable **0.0.7**:
+Für Docker Hub Stable **0.0.8**:
 
 ```yaml
 services:
   petdiary:
-    image: skoun181/petdiary:0.0.7
+    image: skoun181/petdiary:0.0.8
     container_name: petdiary
     restart: unless-stopped
     ports:
@@ -48,7 +48,7 @@ Stack in Dockhand oder Portainer deployen, dann `http://SERVER-IP:8080` aufrufen
 
 ## 🔑 Einmaliges Setup-Token – wo finde ich es?
 
-**Stable 0.0.7 und Develop:** Bei einer frischen Installation erscheint **„Einmaliges Setup-Token“**. Es wird im Container automatisch als `/data/setup-token` erstellt. Ältere Stable-Versionen bis 0.0.6 benötigen kein Token. Bestehende Admin-Konten bleiben gültig.
+**Stable 0.0.8 und Develop:** Bei einer frischen Installation erscheint **„Einmaliges Setup-Token“**. Es wird im Container automatisch als `/data/setup-token` erstellt. Ältere Stable-Versionen bis 0.0.6 benötigen kein Token. Bestehende Admin-Konten bleiben gültig.
 
 **In Dockhand:**
 1. **Containers → petdiary-develop → Terminal / Console** öffnen.
@@ -82,7 +82,7 @@ Unter Einstellungen → SSO / authentik findest du Konfigurationsstatus und eine
 
 | Kanal | Image |
 | --- | --- |
-| Stable 0.0.7 | `skoun181/petdiary:0.0.7` |
+| Stable 0.0.8 | `skoun181/petdiary:0.0.8` |
 | Aktuelles Stable-Tag | `skoun181/petdiary:stable` |
 | Entwicklerversion (separat testen) | `ghcr.io/skoun181/petdiary:develop` |
 

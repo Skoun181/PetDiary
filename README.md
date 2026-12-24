@@ -1,11 +1,11 @@
-# 🐾 PetDiary 0.0.7
+# 🐾 PetDiary 0.0.8
 
 **Self-hosted · Docker · SQLite · Home Assistant**
 
 
 Private, ressourcenschonende Tiergesundheitsakte für den eigenen Docker-Server. Keine Cloud, kein JavaScript-Framework, keine zusätzliche Datenbank. Deutschsprachige Weboberfläche in Mintgrün und Petrol, inspiriert von modernen Tiergesundheits-Apps.
 
-**Status:** Version 0.0.7 – optionales authentik-SSO, automatische Abmeldung, integrierte Hilfe und verbesserte Medikamentenhistorie. Aktuelle Veröffentlichungen und Versions-Tags unter [GitHub Releases](https://github.com/Skoun181/PetDiary/releases) und [Docker Hub](https://hub.docker.com/r/skoun181/petdiary/tags). Ein lokales Administratorkonto pro Installation; keine Mehrbenutzerverwaltung.
+**Status:** Version 0.0.8 – Termine mit Untereinträgen und Gewicht in der Gesundheitsakte. Aktuelle Veröffentlichungen und Versions-Tags unter [GitHub Releases](https://github.com/Skoun181/PetDiary/releases) und [Docker Hub](https://hub.docker.com/r/skoun181/petdiary/tags). Ein lokales Administratorkonto pro Installation; keine Mehrbenutzerverwaltung.
 
 [📖 Bebilderte Bedienungsanleitung](docs/USER_GUIDE.md) · [🏠 Home Assistant](docs/HOME_ASSISTANT.md) · [🔐 authentik-SSO](docs/AUTHENTIK.md) · [📦 Backup und Umzug](docs/BACKUP_MIGRATION.md) · [🔐 Setup-Token](docs/SETUP_TOKEN.md) · [🔑 Passwort zurücksetzen](docs/PASSWORD_RESET.md) · [Änderungen](CHANGELOG.md)
 
@@ -45,6 +45,13 @@ GET /api/v1/medications?days=7 liefert geplante Gaben ab dem heutigen Tag (optio
 ### Präparatekatalog A–Z (0.0.3)
 
 Der Katalog enthält 607 unterschiedliche Bezeichnungen (einschließlich vorhandener Präparatevarianten). Die bereitgestellten A–Z-Listen umfassen 343 Katzen- und 468 Hundeeinträge, zusammen 540 unterschiedliche Namen. 458 davon wurden neu ergänzt. Gemeinsame Handels- und Wirkstoffnamen werden nur einmal gespeichert. Die Vorschläge der Tierart erscheinen zuerst; Hinweise zeigen die Herkunftsliste und bewahren die Quellmarkierungen für Ergänzungs-/Pflegeprodukte, Humanarzneimittel bzw. mögliche Umwidmung und zu prüfende Varianten. Alle Einträge, auch unmarkierte, sind ungeprüft. Die Listen dienen ausschließlich der nachträglichen Dokumentation, nicht der Therapieauswahl. Freitext und bereits gespeicherte Namen sowie Pläne bleiben erhalten. Keine Dosierungen oder Indikationen aus den Listen übernommen. Permethrinhaltige Hundepräparate können für Katzen lebensgefährlich sein.
+
+## Neu in 0.0.8
+
+- Termine fassen Impfungen, Untersuchungen und weitere Untereinträge zusammen. Jeder Eintrag bleibt in seiner Kategorie sichtbar und kann eine eigene Erinnerung haben.
+- Neue Termine erfordern das Gewicht in kg. Bestehende Termine können ohne Nachtrag bearbeitet werden.
+- Die Terminauswahl zeigt den Tiernamen und berücksichtigt nur Termine desselben Tieres.
+- SQLite-Schema 5 speichert die Zuordnung. ZIP-Sicherungen aus Schema 1 bis 4 bleiben importierbar. Vor dem Update eine separate Sicherung erstellen und das bestehende Volume beibehalten.
 
 ## Neu in 0.0.7
 
@@ -95,7 +102,7 @@ PetDiary kann die vollständige Tiergesundheitsakte direkt über den Browser als
 
 **Gut zu wissen:** PetDiary speichert sämtliche hochgeladenen Dateien bereits in SQLite. Die ZIP-Datei enthält `petdiary.sqlite3` (bereinigte, konsistente Kopie inklusive Bilder/PDFs) und `manifest.json` (Metadaten/Prüfsumme). Es wird kein zweiter Dateiordner benötigt. Der Export enthält **keine** Zugangsdaten der Quellinstanz, aber weiterhin persönliche Tier- und Halterdaten. Bewahre ihn geschützt auf.
 
-**Backup-Kompatibilität:** 0.0.7 exportiert Schema 4 und importiert auch ältere Schema-1-, Schema-2- und Schema-3-ZIPs. Medikamentenhistorie wird bei der Migration ergänzt. Für einen Rückstieg auf eine frühere Version die vor dem Upgrade erstellte Sicherung verwenden. 0.0.6 exportierte Schema 3 und unterstützte Schema 1 und 2. Bestehende Einzelverknüpfungen werden automatisch migriert. Beim Import eines Schema-1-Backups werden vorhandene Kostendaten der Zielinstanz ersetzt (leer); Schema-2-Backups übernehmen die vorhandenen Kosten und Einzelverknüpfungen. Schema-3-ZIPs sind nicht in älteren Versionen importierbar. Die browserlokale Designwahl ist nicht Teil des ZIPs.
+**Backup-Kompatibilität:** 0.0.8 exportiert Schema 5 und importiert auch ZIPs aus Schema 1 bis 4. Medikamentenhistorie wird bei der Migration ergänzt. Für einen Rückstieg auf eine frühere Version die vor dem Upgrade erstellte Sicherung verwenden. 0.0.6 exportierte Schema 3 und unterstützte Schema 1 und 2. Bestehende Einzelverknüpfungen werden automatisch migriert. Beim Import eines Schema-1-Backups werden vorhandene Kostendaten der Zielinstanz ersetzt (leer); Schema-2-Backups übernehmen die vorhandenen Kosten und Einzelverknüpfungen. Schema-3-ZIPs sind nicht in älteren Versionen importierbar. Die browserlokale Designwahl ist nicht Teil des ZIPs.
 
 ### Schritt 1 – Daten in PetDiary exportieren
 
@@ -446,6 +453,6 @@ Dauerhafte Branches: `stable` für die veröffentlichte Version, `develop` für 
 
 ### Develop mit vorhandenen Daten testen
 
-Die Develop-Compose-Dateien verwenden das eigene Volume `petdiary-develop-data`. Exportiere in Stable ein portables Backup und importiere es ausschließlich in Develop. Bei einem bereits genutzten Develop-Volume vor dem Upgrade zusätzlich dessen Datenbank per SQLite-Online-Backup sichern. Seit 0.0.7 ergänzt die Schema-4-Migration die bestehenden Tabellen und behält vorhandene Medikamentengaben. Der Import unterstützt auch ZIPs aus Schema 1 bis 3. Für einen Rückstieg auf eine frühere Version die vor dem Upgrade angelegte Kopie verwenden.
+Die Develop-Compose-Dateien verwenden das eigene Volume `petdiary-develop-data`. Exportiere in Stable ein portables Backup und importiere es ausschließlich in Develop. Bei einem bereits genutzten Develop-Volume vor dem Upgrade zusätzlich dessen Datenbank per SQLite-Online-Backup sichern. Seit 0.0.7 ergänzt die Schema-4-Migration die bestehenden Tabellen und behält vorhandene Medikamentengaben. Der Import unterstützt auch ZIPs aus Schema 1 bis 4. Für einen Rückstieg auf eine frühere Version die vor dem Upgrade angelegte Kopie verwenden.
 
 Bei einer leeren Develop-Instanz zeigt `docker compose -f deploy/compose.develop.yaml exec petdiary cat /data/setup-token` das einmalige Setup-Token. Alternativ kann ein eigenes langes Token über `PETDIARY_SETUP_TOKEN` im Container gesetzt werden. Für HTTPS am Reverse Proxy `COOKIE_SECURE=1` setzen. Damit die Anmeldebegrenzung die einzelnen Clients erkennt, in `PETDIARY_TRUSTED_PROXY_IPS` die direkten Proxy-IP-Adressen angeben und den Proxy den einzelnen `X-Forwarded-For`-Wert überschreiben lassen. Bestehende Konten brauchen kein Setup-Token.

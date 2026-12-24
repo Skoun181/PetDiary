@@ -75,3 +75,6 @@ button[aria-busy="true"]{opacity:.65;cursor:progress}
 .guide li{margin:6px 0;overflow-wrap:anywhere}
 .guide-faq dt{font-weight:700;margin-top:12px}.guide-faq dd{margin:4px 0 12px;color:var(--muted)}
 .sso-summary{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
+
+.visit-entries{margin-top:1rem;padding-left:clamp(.5rem,2vw,1.25rem);border-left:3px solid var(--accent,#138573)}
+.visit-entries .entry{margin:.75rem 0;box-shadow:none}

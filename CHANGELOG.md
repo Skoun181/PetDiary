@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.8 – Termine mit Untereinträgen
+
+- Termine fassen Impfungen, Untersuchungen und weitere Untereinträge zusammen. Jeder Eintrag bleibt in seiner Kategorie sichtbar und kann eine eigene Erinnerung haben.
+- Neue Termine erfordern das Gewicht in kg. Bestehende Termine können ohne Nachtrag bearbeitet werden.
+- Die Terminauswahl zeigt den Tiernamen und berücksichtigt nur Termine desselben Tieres.
+- SQLite-Schema 5 speichert die Zuordnung. ZIP-Sicherungen aus Schema 1 bis 4 bleiben importierbar. Vor dem Update eine separate Sicherung erstellen und das bestehende Volume beibehalten.
+
 ## 0.0.7 – authentik, Sitzungsbegrenzung und Medikamentenhistorie (4. Dezember 2026)
 
 - Optionales OIDC-SSO mit Gruppenfreigabe, PKCE, State und ID-Token-Prüfung; lokaler Login bleibt verfügbar.
