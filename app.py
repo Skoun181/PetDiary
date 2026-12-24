@@ -547,10 +547,10 @@ def create_app(config=None):
         if row is None: abort(404)
         return dict(row)
 
-    def values(fields, dates=()):
+    def values(fields, dates=(), prefix=""):
         result = {}
         for field in fields:
-            v = request.form.get(field,"").strip()
+            v = request.form.get(prefix+field,"").strip()
             if len(v) > (10000 if field=="notes" else 300):
                 raise ValueError("Eingabe zu lang: "+field)
             if field in dates and v:
@@ -711,10 +711,19 @@ def create_app(config=None):
             groups={}
             for f in files: groups.setdefault(f["record_id"],[]).append(dict(f))
             for r in records: r["files"]=groups.get(r["id"],[])
+        by_id={r["id"]:r for r in records}
+        for r in records:
+            r["entries"]=[]
+            r["visit"]=by_id.get(r["visit_id"])
+        for r in records:
+            if r["visit"]:
+                r["visit"]["entries"].append(r)
         if tab=="passport":
             records=[r for r in records if r["kind"] in ("vaccine","titer","parasite","worm")]
         elif category in CATEGORIES:
             records=[r for r in records if r["kind"]==category or (category=="med" and r["medicines"])]
+        else:
+            records=[r for r in records if not r["visit"]]
         return page("pet",pet=pet,records=records,tab=tab,category=category)
 
     @app.get("/costs")
@@ -843,14 +852,49 @@ def create_app(config=None):
         d["duration"]=str(duration)
         d["dose_times"]=",".join(normalized)
 
+    def validate_details(d):
+        if d["valid_from"] and d["valid_until"] and d["valid_from"]>d["valid_until"]: raise ValueError("Gültigkeitszeitraum prüfen.")
+        if d["weight"]:
+            w=float(d["weight"].replace(",","."))
+            if not 0<w<10000: raise ValueError("Ungültiges Gewicht.")
+            d["weight"]=str(w)
+        if d["kind"]=="vaccine" and not d["due"]:
+            d["due"]=d["valid_until"]
+
+    def visit_entry(m, visit):
+        d=values(RECORD_FIELDS,("day","valid_from","valid_until","due"),m["prefix"])
+        if visit["kind"]!="visit" or d["kind"] not in CATEGORIES or d["kind"]=="visit" or m["id"]:
+            raise ValueError("Ungültiger Untereintrag.")
+        d["day"]=d["day"] or visit["day"]
+        d["vet"]=visit["vet"]
+        if len(m["product_custom"])>300:
+            raise ValueError("Präparatbezeichnung maximal 300 Zeichen.")
+        d["product"]=m["product_custom"] or d["product"]
+        validate_details(d)
+        if d["kind"]=="med":
+            if not d["product"]:
+                raise ValueError("Bitte ein Präparat eintragen.")
+            validate_med(d,m["clocks"],m["mode"])
+        else:
+            for k in ("dose","dose_unit","duration","dose_times"): d[k]=""
+        d["title"]=d["title"] or d["product"] or CATEGORIES[d["kind"]]
+        return d
+
+    def insert_record(con,pid,d,visit_id=None):
+        columns=",".join(RECORD_FIELDS)
+        marks=",".join("?" for _ in RECORD_FIELDS)
+        return con.execute(f"INSERT INTO records (pet_id,visit_id,{columns}) VALUES (?,?,{marks})",
+                           [pid,visit_id,*(d[k] for k in RECORD_FIELDS)]).lastrowid
+
     def extra_med_forms():
         keys=request.form.getlist("extra_key")
         if len(keys)>12 or len(set(keys))!=len(keys) or any(not k.isdecimal() or len(k)>3 for k in keys):
-            raise ValueError("Maximal zwölf zusätzliche Präparate pro Eintrag.")
+            raise ValueError("Maximal zwölf Untereinträge pro Speichervorgang.")
         result=[]
         for key in keys:
             prefix="extra_"+key+"_"
-            d={k:request.form.get(prefix+k,"").strip() for k in ("id","product","product_custom","batch","day","dose","dose_unit","duration","mode")}
+            d={k:request.form.get(prefix+k,"").strip() for k in (*RECORD_FIELDS,"id","product_custom","mode")}
+            d["prefix"]=prefix
             d["clocks"]=[v.strip() for v in request.form.getlist(prefix+"clock") if v.strip()]
             d["dose_times"]=",".join(d["clocks"])
             result.append(d)
@@ -878,12 +922,16 @@ def create_app(config=None):
     @app.route("/pets/<int:pid>/records/<int:rid>/edit",methods=["GET","POST"])
     def record_edit(pid,rid=None):
         with db() as con:
+            if request.method=="POST":
+                con.execute("BEGIN IMMEDIATE")
             pet=item(con,"pets",pid)
             record=item(con,"records",rid) if rid is not None else {"day":today().isoformat(),"kind":request.args.get("kind","visit")}
             if rid is not None and record["pet_id"]!=pid: abort(404)
             if record.get("parent_id") is not None:
                 return redirect(url_for("record_edit",pid=pid,rid=record["parent_id"]),303)
             existing={r["id"]:dict(r) for r in con.execute("SELECT * FROM records WHERE parent_id=? ORDER BY id",(rid,))}
+            visits=[dict(v) for v in con.execute("SELECT id,title,day FROM records WHERE pet_id=? AND kind='visit' AND parent_id IS NULL ORDER BY day DESC,id DESC",(pid,))]
+            linked=[dict(v) for v in con.execute("SELECT id,kind,title,day FROM records WHERE visit_id=? ORDER BY day DESC,id",(rid,))]
             extras=list(existing.values())
             files=[dict(f) for f in con.execute("SELECT id,name,mime FROM attachments WHERE record_id=?",(rid,))]
             if request.method=="POST":
@@ -895,13 +943,7 @@ def create_app(config=None):
                     if len(custom)>300: raise ValueError("Präparatbezeichnung maximal 300 Zeichen.")
                     if custom: d["product"]=custom
                     if d["kind"] not in CATEGORIES or not d["title"] or not d["day"]: raise ValueError("Kategorie, Titel und Datum sind Pflicht.")
-                    if d["valid_from"] and d["valid_until"] and d["valid_from"]>d["valid_until"]: raise ValueError("Gültigkeitszeitraum prüfen.")
-                    if d["weight"]:
-                        w=float(d["weight"].replace(",","."))
-                        if not 0<w<10000: raise ValueError("Ungültiges Gewicht.")
-                        d["weight"]=str(w)
-                    if d["kind"]=="vaccine" and not d["due"]:
-                        d["due"]=d["valid_until"]
+                    validate_details(d)
                     if d["kind"]=="visit" and not d["due"] and d["day"]>=today().isoformat():
                         d["due"]=d["day"]
                     if d["kind"]=="med":
@@ -911,16 +953,28 @@ def create_app(config=None):
                         validate_med(d,clocks,request.form.get("med_mode"))
                     else:
                         for k in ("dose","dose_unit","duration","dose_times"): d[k]=""
-                    planned=validate_extras(raw,d,existing) if raw is not None else None
+                    visit_id=request.form.get("visit_id",record.get("visit_id")) or None
+                    if visit_id is not None:
+                        visit_id=int(visit_id)
+                        if d["kind"]=="visit" or visit_id==rid or not any(v["id"]==visit_id for v in visits):
+                            raise ValueError("Bitte einen Termin dieses Tieres auswählen.")
+                    if linked and d["kind"]!="visit":
+                        raise ValueError("Dieser Termin hat noch Untereinträge.")
+                    entries=[visit_entry(m,d) for m in raw or [] if m["kind"]]
+                    planned=validate_extras([m for m in raw if not m["kind"]],d,existing) if raw is not None else None
                     if planned and d["kind"] not in ("visit","exam","med"):
                         raise ValueError("Zusätzliche Medikamente sind bei Terminen, Untersuchungen und Medikamenteneinträgen möglich.")
                     uploads=read_files()
                     if rid is None:
-                        rid=con.execute("INSERT INTO records (pet_id,"+",".join(RECORD_FIELDS)+") VALUES ("+",".join("?" for _ in range(len(RECORD_FIELDS)+1))+")",[pid,*d.values()]).lastrowid
+                        rid=insert_record(con,pid,d,visit_id)
                     else:
                         done=record["done"] if record["due"]==d["due"] else 0
                         schedule_from=effective_start(con,record,d,today())
-                        con.execute("UPDATE records SET "+",".join(k+"=?" for k in RECORD_FIELDS)+",done=?,schedule_from=? WHERE id=?",[*d.values(),done,schedule_from,rid])
+                        con.execute("UPDATE records SET "+",".join(k+"=?" for k in RECORD_FIELDS)+",done=?,schedule_from=?,visit_id=? WHERE id=?",[*d.values(),done,schedule_from,visit_id,rid])
+                    for entry in entries:
+                        insert_record(con,pid,entry,rid)
+                        if entry["product"]:
+                            con.execute("INSERT OR IGNORE INTO products(name) VALUES (?)",(entry["product"],))
                     if d["product"]:
                         con.execute("INSERT OR IGNORE INTO products(name) VALUES (?)",(d["product"],))
                     if planned is not None:
@@ -943,7 +997,7 @@ def create_app(config=None):
                     flash(str(e),"error")
                     record={**record,**request.form.to_dict(),"dose_times":",".join(request.form.getlist("dose_clock")) or request.form.get("dose_times","")}
             products,product_hints=product_suggestions([r[0] for r in con.execute("SELECT name FROM products ORDER BY name COLLATE NOCASE")],pet["species"])
-            return page("record_edit",pet=pet,record=record,rid=rid,files=files,products=products,product_hints=product_hints,extras=extras)
+            return page("record_edit",pet=pet,record=record,rid=rid,files=files,products=products,product_hints=product_hints,extras=extras,visits=visits,linked=linked)
 
     @app.post("/records/<int:rid>/delete")
     def record_delete(rid):

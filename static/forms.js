@@ -124,7 +124,7 @@ if(suggestionRoot){
   refresh();
 }
 const med=document.getElementById("med-fields");
-const kind=document.querySelector('select[name="kind"]');
+const kind=document.querySelector('[name="kind"]');
 if(med&&kind){
   const dateLabel=document.getElementById("record-date-label");
   const ordinary=document.getElementById("ordinary-reminder");
@@ -169,7 +169,14 @@ if(extraRoot){
   const parentDate=document.querySelector('input[name="day"]');
   const addState=()=>{addMed.hidden=!cards.some(card=>card.hidden);};
   function clearCard(card){
-    card.querySelectorAll("input[name]").forEach(input=>{
+    const type=card.querySelector("[data-entry-kind]");
+    if(type){
+      card.querySelectorAll("[data-visit-entry]").forEach(section=>section.hidden=false);
+      type.disabled=false;
+      type.value="vaccine";
+      type.dispatchEvent(new Event("change"));
+    }
+    card.querySelectorAll("input[name],textarea").forEach(input=>{
       if(input.name!=="extra_key")input.value="";
     });
     const mode=card.querySelector("[data-extra-mode]");
@@ -180,6 +187,20 @@ if(extraRoot){
   }
   for(const card of cards){
     const mode=card.querySelector("[data-extra-mode]");
+    const type=card.querySelector("[data-entry-kind]");
+    if(type){
+      const updateFields=()=>{
+        const category=type.disabled?"med":type.value;
+        card.querySelectorAll("[data-types]").forEach(group=>{
+          group.hidden=!group.dataset.types.split(" ").includes(category);
+          group.querySelectorAll("input,select").forEach(field=>field.disabled=group.hidden);
+        });
+        card.querySelector("[data-day-label]").textContent=category==="med"?"Datum / Behandlungsbeginn":
+          ["vaccine","worm","parasite"].includes(category)?"Verabreicht am":"Datum";
+      };
+      type.addEventListener("change",updateFields);
+      updateFields();
+    }
     const plan=card.querySelector("[data-extra-plan]");
     const more=card.querySelector("[data-extra-clock]");
     const refresh=()=>{plan.hidden=mode.value!=="plan";};
@@ -202,7 +223,7 @@ if(extraRoot){
     if(!card)return;
     clearCard(card);card.querySelector("[data-extra-day]").value=parentDate?.value||"";
     card.hidden=false;card.disabled=false;addState();
-    card.querySelector('input[name$="_product"]').focus();
+    card.querySelector('[data-visit-entry] input[role="combobox"],input[name$="_product"]').focus();
   });
   addState();
 }

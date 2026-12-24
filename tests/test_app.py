@@ -1,3 +1,4 @@
+from contextlib import closing
 import base64
 import io
 import tempfile
@@ -9,6 +10,8 @@ from app import create_app
 from migrations import PLAN_COLUMNS
 
 def drop_plan_columns(con):
+    con.execute("DROP INDEX records_visit")
+    con.execute("ALTER TABLE records DROP COLUMN visit_id")
     for table, columns in PLAN_COLUMNS.items():
         for column in columns:
             con.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
@@ -47,6 +50,56 @@ class PetDiaryTest(unittest.TestCase):
         r=self.post("/pets/new",name=name,species="Katze")
         self.assertEqual(r.status_code,303)
         return r.location
+
+    def test_visit_schema_upgrade(self):
+        import sqlite3
+        p=self.pet()
+        self.post(p+"/records/new",kind="vaccine",title="Vorhanden",day="2026-12-05")
+        with closing(sqlite3.connect(Path(self.tmp.name)/"petdiary.sqlite3")) as con, con:
+            con.execute("DROP INDEX records_visit")
+            con.execute("ALTER TABLE records DROP COLUMN visit_id")
+            con.execute("PRAGMA user_version=4")
+        create_app(dict(TESTING=True,DATA_DIR=self.tmp.name))
+        self.assertIn(b"Vorhanden",self.client.get(p).data)
+
+    def test_visit_entries(self):
+        p=self.pet()
+        form=dict(kind="visit",title="Kontrolle",day="2026-12-05",extra_present="1",
+                  extra_key=["0","1","2","3"],extra_0_kind="vaccine",extra_0_product="Testimpfung",
+                  extra_0_valid_until="2027-12-05",extra_1_kind="weight",extra_1_weight="4,5",
+                  extra_2_kind="worm",extra_2_day="2026-12-06",extra_2_due="2027-02-01",
+                  extra_2_product="Wurmkur",extra_3_kind="exam",extra_3_notes="Unauffällig")
+        bad=self.post(p+"/records/new",**{**form,"extra_1_weight":"-1"})
+        self.assertIn(b"Testimpfung",bad.data)
+        self.assertNotIn(b"Kontrolle",self.client.get(p).data)
+        self.assertEqual(self.post(p+"/records/new",**form).status_code,303)
+        timeline=self.client.get(p).data
+        self.assertEqual(timeline.count(b"<article"),5)
+        self.assertIn(b"4.5",timeline)
+        self.assertIn(b"Unauff",self.client.get(p+"?kind=visit").data)
+        vaccine=self.client.get(p+"?kind=vaccine").data
+        self.assertIn(b"2027-12-05",vaccine)
+        self.assertNotIn(b"Wurmkur",vaccine)
+        self.assertIn(b"Testimpfung",self.client.get(p+"?tab=passport").data)
+        self.assertIn(b"2027-02-01",self.client.get(p+"?kind=worm").data)
+        self.assertIn(b"Testimpfung",self.client.get(p+"/records/1/edit").data)
+        self.assertEqual(self.post("/records/1/delete").status_code,303)
+        self.assertIn(b"Testimpfung",self.client.get(p).data)
+
+    def test_link_existing_entry_same_pet_only(self):
+        p=self.pet()
+        other=self.pet("Proxy")
+        data=dict(kind="exam",day="2026-12-05",title="Befund")
+        self.post(p+"/records/new",**data)
+        for pet in (p,other):
+            self.post(pet+"/records/new",kind="visit",day="2026-12-05",title="Praxis")
+        edit=p+"/records/1/edit"
+        for target in ("1","3","99"):
+            self.assertEqual(self.post(edit,**data,visit_id=target).status_code,200)
+        self.assertEqual(self.post(edit,**data,visit_id="2").status_code,303)
+        self.assertIn(b"<h3>Befund",self.client.get(p+"?kind=visit").data)
+        self.assertEqual(self.post(edit,**data,visit_id="").status_code,303)
+        self.assertNotIn(b"<h3>Befund",self.client.get(p+"?kind=visit").data)
 
     def test_auth_and_csrf(self):
         self.assertEqual(self.app.test_client().get("/").location,"/login")
@@ -246,7 +299,7 @@ class PetDiaryTest(unittest.TestCase):
         self.assertEqual(self.client.get(edit).status_code,200)
         import sqlite3
         from pathlib import Path
-        with sqlite3.connect(Path(self.tmp.name)/"petdiary.sqlite3") as con:
+        with closing(sqlite3.connect(Path(self.tmp.name)/"petdiary.sqlite3")) as con, con:
             a=con.execute("SELECT id FROM records WHERE product='Praxis A'").fetchone()[0]
         form.update(extra_0_id=str(a),extra_1_id=str(b["record_id"]),extra_2_id=str(c["record_id"]),notes="Kontrolle")
         self.assertEqual(self.post(edit,**form).status_code,303)
@@ -349,18 +402,20 @@ class PetDiaryTest(unittest.TestCase):
         self.assertEqual(med["count"],6)
         rid=med["medications"][0]["record_id"]
         self.assertEqual(self.post(f"/medications/{rid}/check",day="2026-11-20",clock="08:00",action="mark").status_code,303)
-        with sqlite3.connect(Path(self.tmp.name)/"petdiary.sqlite3") as con:
+        with closing(sqlite3.connect(Path(self.tmp.name)/"petdiary.sqlite3")) as con, con:
             secret=con.execute("SELECT value FROM app_settings WHERE key='session_secret'").fetchone()[0]
             tokenhash=con.execute("SELECT value FROM app_settings WHERE key='api_token_hash'").fetchone()[0]
             pwdhash=con.execute("SELECT password_hash FROM admin_account").fetchone()[0]
         self.assertEqual(self.post("/costs/new",pet_id=a.split("/")[-1],record_id="1",day="2026-11-20",
                                   category="vet",title="Rechnung",amount="125,50",refund="50,25",notes="").status_code,303)
+        self.post(a+"/records/new",kind="visit",title="Praxis",day="2026-11-20")
+        self.post(a+"/records/1/edit",kind="exam",title="Bild im Befund",day="2026-11-20",visit_id="3")
         exported=self.make_portable_backup()
         with zipfile.ZipFile(io.BytesIO(exported)) as archive:
             self.assertEqual(set(archive.namelist()),{"manifest.json","petdiary.sqlite3"})
             meta=json.loads(archive.read("manifest.json"))
             raw=archive.read("petdiary.sqlite3")
-            self.assertEqual(meta["schema_version"],4)
+            self.assertEqual(meta["schema_version"],5)
             self.assertEqual(meta["app_version"],"0.0.6")
             self.assertEqual(hashlib.sha256(raw).hexdigest(),meta["database_sha256"])
             self.assertEqual(meta["counts"]["attachments"],1)
@@ -371,11 +426,11 @@ class PetDiaryTest(unittest.TestCase):
             self.assertNotIn(pwdhash.encode(),raw)
             dbfile=Path(self.tmp.name)/"export-inspect.sqlite3"
             dbfile.write_bytes(raw)
-            with sqlite3.connect(dbfile) as con:
+            with closing(sqlite3.connect(dbfile)) as con, con:
                 self.assertEqual(con.execute("SELECT count(*) FROM admin_account").fetchone()[0],0)
                 self.assertEqual(con.execute("SELECT count(*) FROM app_settings").fetchone()[0],0)
                 self.assertEqual(con.execute("SELECT count(*) FROM attachments").fetchone()[0],1)
-                self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0],4)
+                self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0],5)
         with tempfile.TemporaryDirectory() as newdir:
             newapp=create_app(dict(TESTING=True,DATA_DIR=newdir))
             other=newapp.test_client()
@@ -403,7 +458,8 @@ class PetDiaryTest(unittest.TestCase):
             data=imported.get_json()
             self.assertTrue(data["ok"])
             self.assertEqual(data["imported"]["pets"],1)
-            self.assertEqual(data["imported"]["records"],2)
+            self.assertEqual(data["imported"]["records"],3)
+            self.assertIn(b"Bild im Befund",other.get(a+"?kind=visit").data)
             self.assertEqual(data["imported"]["attachments"],1)
             self.assertEqual(data["imported"]["costs"],1)
             self.assertIn("75,25 €".encode(),other.get("/costs?year=2026").data)
@@ -414,11 +470,11 @@ class PetDiaryTest(unittest.TestCase):
                   headers={"Authorization":"Bearer "+other_token}).get_json()
             self.assertEqual(checks["count"],5)
             self.assertEqual(other.get("/api/v1/reminders",headers=self.api).status_code,401)
-            with sqlite3.connect(Path(newdir)/"petdiary.sqlite3") as con:
+            with closing(sqlite3.connect(Path(newdir)/"petdiary.sqlite3")) as con, con:
                 self.assertEqual(con.execute("SELECT username FROM admin_account").fetchone()[0],"different")
             safety=Path(newdir)/".petdiary-safety-backups"/data["safety_backup"]
             self.assertTrue(safety.is_file())
-            with sqlite3.connect(safety) as con:
+            with closing(sqlite3.connect(safety)) as con, con:
                 self.assertEqual(con.execute("SELECT name FROM pets").fetchone()[0],"Alter Bestand")
                 self.assertEqual(con.execute("SELECT username FROM admin_account").fetchone()[0],"different")
             self.assertEqual(other.get("/healthz").status_code,200)
@@ -531,7 +587,7 @@ class PetDiaryTest(unittest.TestCase):
         self.assertEqual(self.post("/costs/1/edit",**{**data,"record_id":["1","3"]}).status_code,200)
         root=Path(self.tmp.name)
         dbpath=root/"petdiary.sqlite3"
-        with sqlite3.connect(dbpath) as con:
+        with closing(sqlite3.connect(dbpath)) as con, con:
             self.assertEqual(con.execute("SELECT record_id FROM cost_records ORDER BY record_id").fetchall(),[(1,),(2,)])
         exported=self.make_portable_backup()
         self.assertEqual(self.post("/costs/1/edit",**{**data,"record_id":["2"]}).status_code,303)
@@ -539,7 +595,7 @@ class PetDiaryTest(unittest.TestCase):
             "confirm_text":"ERSETZEN","confirm_overwrite":"yes","backup":(io.BytesIO(exported),"multi.zip")},
             headers={"Accept":"application/json"})
         self.assertEqual(result.status_code,200,result.get_data(as_text=True))
-        with sqlite3.connect(dbpath) as con:
+        with closing(sqlite3.connect(dbpath)) as con, con:
             self.assertEqual(con.execute("SELECT record_id FROM cost_records ORDER BY record_id").fetchall(),[(1,),(2,)])
         # Simulate an older 0.0.6 single-link backup.
         legacy=root/"legacy2.sqlite3"
@@ -562,12 +618,12 @@ class PetDiaryTest(unittest.TestCase):
             "confirm_text":"ERSETZEN","confirm_overwrite":"yes","backup":(io.BytesIO(payload),"legacy2.zip")},
             headers={"Accept":"application/json"})
         self.assertEqual(result.status_code,200,result.get_data(as_text=True))
-        with sqlite3.connect(dbpath) as con:
+        with closing(sqlite3.connect(dbpath)) as con, con:
             self.assertEqual(con.execute("SELECT record_id FROM cost_records").fetchall(),[(1,)])
             self.assertEqual(con.execute("SELECT cents,record_id FROM costs").fetchone(),(12000,None))
         # Starting an existing single-link database also migrates it once.
         create_app(dict(TESTING=True,DATA_DIR=str(root)))
-        with sqlite3.connect(dbpath) as con:
+        with closing(sqlite3.connect(dbpath)) as con, con:
             self.assertEqual(con.execute("SELECT record_id FROM cost_records").fetchall(),[(1,)])
     
     def test_pdf_download_is_private(self):
