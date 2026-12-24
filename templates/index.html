@@ -160,8 +160,8 @@
 <h2>Allgemein</h2><div class="fields">
 {% if is_visit %}<input type="hidden" name="kind" value="visit">
 {% else %}<label>Kategorie *<select name="kind" required>{% for k,v in categories.items() if k!='visit' %}<option value="{{ k }}" {% if record.get('kind')==k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
-<label>Termin zuordnen<select name="visit_id"><option value="">Ohne Termin</option>
-{% for v in visits %}<option value="{{ v.id }}" {% if record.visit_id|string==v.id|string %}selected{% endif %}>{{ v.day }} · {{ v.title }}</option>{% endfor %}
+<label>Termin zuordnen<select name="visit_id" id="visit-{{ pet.id }}-{{ rid or 'new' }}" autocomplete="off"><option value="">Ohne Termin</option>
+{% for v in visits if v.pet_id==pet.id %}<option value="{{ v.id }}" {% if record.visit_id|string==v.id|string %}selected{% endif %}>{{ v.day }} · {{ v.title }} · {{ v.pet_name }}</option>{% endfor %}
 </select></label>{% endif %}
 {{ field('title','Titel *',record,required=true) }}<label><span id="record-date-label">{{ 'Datum / Behandlungsbeginn *' if record.get('kind')=='med' else 'Impfdatum *' if record.get('kind')=='vaccine' else 'Datum *' }}</span><input name="day" type="date" required value="{{ record.get('day','') }}"></label>{{ field('vet','Behandelnder Tierarzt / Praxis',record) }}
 {% if is_visit %}

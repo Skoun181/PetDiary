@@ -102,6 +102,25 @@ class PetDiaryTest(unittest.TestCase):
         self.assertEqual(self.post("/records/1/delete").status_code,303)
         self.assertIn(b"Testimpfung",self.client.get(p).data)
 
+    def test_visit_picker_is_scoped_to_current_pet(self):
+        dog=self.post("/pets/new",name="Proxy",species="Hund").location
+        cat=self.pet("Luna")
+        for pet,title in ((dog,"Hundetermin"),(cat,"Katzentermin")):
+            self.assertEqual(self.post(pet+"/records/new",kind="visit",title=title,
+                                       day="2026-12-05",weight="5").status_code,303)
+        self.post(dog+"/records/new",kind="exam",title="Befund",day="2026-12-05",visit_id="1")
+        edit=dog+"/records/3/edit"
+        for path,own,other in ((cat+"/records/new?kind=vaccine","Katzentermin · Luna","Hundetermin"),
+                               (edit,"Hundetermin · Proxy","Katzentermin"),
+                               (dog+"/records/new?kind=worm","Hundetermin · Proxy","Katzentermin")):
+            html=self.client.get(path).get_data(as_text=True)
+            self.assertIn(own,html)
+            self.assertNotIn(other,html)
+        rejected=self.post(edit,kind="exam",title="Befund",day="2026-12-05",visit_id="2")
+        self.assertIn(b"Bitte einen Termin dieses Tieres",rejected.data)
+        self.assertNotIn(b"Katzentermin",rejected.data)
+        self.assertIn(b'<option value="1" selected>',self.client.get(edit).data)
+
     def test_link_existing_entry_same_pet_only(self):
         p=self.pet()
         other=self.pet("Proxy")

@@ -933,8 +933,14 @@ def create_app(config=None):
             if record.get("parent_id") is not None:
                 return redirect(url_for("record_edit",pid=pid,rid=record["parent_id"]),303)
             existing={r["id"]:dict(r) for r in con.execute("SELECT * FROM records WHERE parent_id=? ORDER BY id",(rid,))}
-            visits=[dict(v) for v in con.execute("SELECT id,title,day FROM records WHERE pet_id=? AND kind='visit' AND parent_id IS NULL ORDER BY day DESC,id DESC",(pid,))]
-            linked=[dict(v) for v in con.execute("SELECT id,kind,title,day FROM records WHERE visit_id=? ORDER BY day DESC,id",(rid,))]
+            visits=[dict(v) for v in con.execute("""
+                SELECT r.id,r.pet_id,r.title,r.day,p.name AS pet_name
+                FROM records r JOIN pets p ON p.id=r.pet_id
+                WHERE r.pet_id=? AND r.kind='visit' AND r.parent_id IS NULL
+                ORDER BY r.day DESC,r.id DESC""",(pet["id"],))]
+            linked=[dict(v) for v in con.execute(
+                "SELECT id,kind,title,day FROM records WHERE visit_id=? AND pet_id=? ORDER BY day DESC,id",
+                (rid,pet["id"]))]
             extras=list(existing.values())
             files=[dict(f) for f in con.execute("SELECT id,name,mime FROM attachments WHERE record_id=?",(rid,))]
             if request.method=="POST":
@@ -961,7 +967,7 @@ def create_app(config=None):
                     visit_id=request.form.get("visit_id",record.get("visit_id")) or None
                     if visit_id is not None:
                         visit_id=int(visit_id)
-                        if d["kind"]=="visit" or visit_id==rid or not any(v["id"]==visit_id for v in visits):
+                        if d["kind"]=="visit" or visit_id==rid or not any(v["id"]==visit_id and v["pet_id"]==pid for v in visits):
                             raise ValueError("Bitte einen Termin dieses Tieres auswählen.")
                     if linked and d["kind"]!="visit":
                         raise ValueError("Dieser Termin hat noch Untereinträge.")
