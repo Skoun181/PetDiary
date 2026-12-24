@@ -855,7 +855,10 @@ def create_app(config=None):
     def validate_details(d):
         if d["valid_from"] and d["valid_until"] and d["valid_from"]>d["valid_until"]: raise ValueError("Gültigkeitszeitraum prüfen.")
         if d["weight"]:
-            w=float(d["weight"].replace(",","."))
+            try:
+                w=float(d["weight"].replace(",","."))
+            except ValueError:
+                raise ValueError("Bitte das Gewicht in kg als Zahl eingeben, z. B. 4,5.") from None
             if not 0<w<10000: raise ValueError("Ungültiges Gewicht.")
             d["weight"]=str(w)
         if d["kind"]=="vaccine" and not d["due"]:
@@ -943,6 +946,8 @@ def create_app(config=None):
                     if len(custom)>300: raise ValueError("Präparatbezeichnung maximal 300 Zeichen.")
                     if custom: d["product"]=custom
                     if d["kind"] not in CATEGORIES or not d["title"] or not d["day"]: raise ValueError("Kategorie, Titel und Datum sind Pflicht.")
+                    if rid is None and d["kind"]=="visit" and not d["weight"]:
+                        raise ValueError("Bitte das Gewicht in kg eintragen.")
                     validate_details(d)
                     if d["kind"]=="visit" and not d["due"] and d["day"]>=today().isoformat():
                         d["due"]=d["day"]

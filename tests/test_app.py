@@ -62,9 +62,25 @@ class PetDiaryTest(unittest.TestCase):
         create_app(dict(TESTING=True,DATA_DIR=self.tmp.name))
         self.assertIn(b"Vorhanden",self.client.get(p).data)
 
+    def test_weight_required_for_new_visits_only(self):
+        p=self.pet()
+        url=p+"/records/new"
+        data=dict(kind="visit",title="Wiegetermin",day="2026-12-05")
+        html=self.client.get(url).get_data(as_text=True)
+        self.assertEqual(html.count('name="weight"'),1)
+        self.assertRegex(html, r'<input name="weight"[^>]*required')
+        for weight in ("", "0", "-2", "abc"):
+            self.assertEqual(self.post(url,**data,weight=weight).status_code,200)
+        self.assertNotIn(b"Wiegetermin",self.client.get(p).data)
+        self.assertEqual(self.post(url,**data,weight="4,75").status_code,303)
+        self.assertIn(b"4.75",self.client.get(p).data)
+        edit=p+"/records/1/edit"
+        self.assertIn(b'value="4.75"',self.client.get(edit).data)
+        self.assertEqual(self.post(edit,**data,weight="").status_code,303)
+
     def test_visit_entries(self):
         p=self.pet()
-        form=dict(kind="visit",title="Kontrolle",day="2026-12-05",extra_present="1",
+        form=dict(kind="visit",weight="5,2",title="Kontrolle",day="2026-12-05",extra_present="1",
                   extra_key=["0","1","2","3"],extra_0_kind="vaccine",extra_0_product="Testimpfung",
                   extra_0_valid_until="2027-12-05",extra_1_kind="weight",extra_1_weight="4,5",
                   extra_2_kind="worm",extra_2_day="2026-12-06",extra_2_due="2027-02-01",
@@ -92,7 +108,7 @@ class PetDiaryTest(unittest.TestCase):
         data=dict(kind="exam",day="2026-12-05",title="Befund")
         self.post(p+"/records/new",**data)
         for pet in (p,other):
-            self.post(pet+"/records/new",kind="visit",day="2026-12-05",title="Praxis")
+            self.assertEqual(self.post(pet+"/records/new",kind="visit",weight="4",day="2026-12-05",title="Praxis").status_code,303)
         edit=p+"/records/1/edit"
         for target in ("1","3","99"):
             self.assertEqual(self.post(edit,**data,visit_id=target).status_code,200)
@@ -272,7 +288,7 @@ class PetDiaryTest(unittest.TestCase):
 
     def test_multiple_meds_per_visit_and_edit(self):
         p=self.pet()
-        form=dict(kind="visit",title="Tierarztbesuch",day="2026-12-01",vet="Test",
+        form=dict(kind="visit",weight="5,2",title="Tierarztbesuch",day="2026-12-01",vet="Test",
                   extra_present="1",extra_key=["0","1","2"],
                   extra_0_product="Praxis A",extra_0_dose="1",extra_0_dose_unit="ml",extra_0_mode="given",
                   extra_1_product="Plan B",extra_1_day="2026-12-02",extra_1_mode="plan",
@@ -312,7 +328,7 @@ class PetDiaryTest(unittest.TestCase):
 
     def test_validation_keeps_unsaved_extra_fields(self):
         p=self.pet()
-        r=self.post(p+"/records/new",kind="visit",title="",day="2026-12-01",
+        r=self.post(p+"/records/new",kind="visit",weight="5,2",title="",day="2026-12-01",
                     extra_present="1",extra_key="0",extra_0_product="Ungespeicherte Gabe",extra_0_mode="given")
         self.assertEqual(r.status_code,200)
         self.assertIn(b"Ungespeicherte Gabe",r.data)
@@ -408,7 +424,7 @@ class PetDiaryTest(unittest.TestCase):
             pwdhash=con.execute("SELECT password_hash FROM admin_account").fetchone()[0]
         self.assertEqual(self.post("/costs/new",pet_id=a.split("/")[-1],record_id="1",day="2026-11-20",
                                   category="vet",title="Rechnung",amount="125,50",refund="50,25",notes="").status_code,303)
-        self.post(a+"/records/new",kind="visit",title="Praxis",day="2026-11-20")
+        self.post(a+"/records/new",kind="visit",weight="5,2",title="Praxis",day="2026-11-20")
         self.post(a+"/records/1/edit",kind="exam",title="Bild im Befund",day="2026-11-20",visit_id="3")
         exported=self.make_portable_backup()
         with zipfile.ZipFile(io.BytesIO(exported)) as archive:
@@ -544,7 +560,7 @@ class PetDiaryTest(unittest.TestCase):
         b=self.pet("AnderesTier")
         pid=a.split("/")[-1]
         other=b.split("/")[-1]
-        self.assertEqual(self.post(a+"/records/new",kind="visit",title="Rechnung",
+        self.assertEqual(self.post(a+"/records/new",kind="visit",weight="5,2",title="Rechnung",
                                   day="2026-11-20").status_code,303)
         data=dict(pet_id=pid,record_id="1",day="2026-11-20",category="vet",title="Praxis",
                   amount="125,50",refund="50,25",notes="Beleg")
@@ -575,7 +591,7 @@ class PetDiaryTest(unittest.TestCase):
         a=self.pet("Mehrfach")
         b=self.pet("Anderes Tier")
         for url,title in ((a,"Impfung A"),(a,"Entwurmung B"),(b,"Fremd C")):
-            self.assertEqual(self.post(url+"/records/new",kind="visit",title=title,day="2026-11-20").status_code,303)
+            self.assertEqual(self.post(url+"/records/new",kind="visit",weight="5,2",title=title,day="2026-11-20").status_code,303)
         data=dict(pet_id=a.split("/")[-1],record_id=["1","2","2"],day="2026-11-20",
                   category="vet",title="Sammelrechnung",amount="120",refund="20",notes="")
         self.assertEqual(self.post("/costs/new",**data).status_code,303)
